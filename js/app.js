@@ -21,6 +21,7 @@ import { guides as campusGuides } from './guide.js';
 import { drawMap, mapPoint } from './campus-map.js';
 import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
+import {nearbyParkedCars,parkedCarBlocks} from './parked-cars.js';
 import { createTraveler, angleDifference } from './traveler.js';
 import { createFollowCamera } from './follow-camera.js';
 import { createLookControls } from './look-controls.js';
@@ -403,7 +404,8 @@ function frame(now) {
     const people=updateWalkers?.targets()??[];
     traffic?.update(active&&!reducedMotion.matches?dt:0,activityViewer,people,trafficSound);
     if(active&&riding&&rideType==='scooter'&&!flying){
-      const hit=encounters.update(dt,before,activityViewer,traveler.motion.yaw,[people,traffic?.targets()]);
+      const hit=encounters.update(dt,before,activityViewer,traveler.motion.yaw,
+        [people,traffic?.targets(),nearbyParkedCars(scene,player.x,player.z)]);
       if(hit){
         const speed=Math.abs(traveler.motion.speed);
         if(hit.fraction<1&&player.fallSpeed==null){
@@ -456,7 +458,7 @@ function frame(now) {
 }
 
 function walkStep(x, z) {
-  if (!campus.canStand(x, z, player.floorY)) return false;
+  if (!campus.canStand(x, z, player.floorY) || parkedCarBlocks(scene,x,z,player.floorY)) return false;
   const nextFloor = campus.surfaceHeight(x, z, player.floorY);
   const rise=nextFloor-player.floorY;
   if (!Number.isFinite(rise)) return false;

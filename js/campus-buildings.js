@@ -38,6 +38,7 @@ export function renderBuildings(THREE,buildings,groundHeight,batch,skip) {
 
 export function* campusBuildingSteps(THREE,buildings,groundHeight,batch,skip) {
   const access=createBuildingAccess(),signs=makeExteriorSigns(THREE,batch);
+  const roofParking=[];
   const styles={...libraryUnionMaterials(THREE),...pedBusinessMaterials(THREE),...pedWalkMaterials(THREE),
     ...exteriorMaterials(THREE),...student.studentMaterials(THREE),...signs.materials};
   function lid(ring,holes,y,color,aerial=false) {
@@ -63,8 +64,8 @@ export function* campusBuildingSteps(THREE,buildings,groundHeight,batch,skip) {
        renderPedBusiness(THREE,batch,b,bottom)||renderPedUpper(THREE,batch,b,bottom)||
        renderPedGeography(THREE,batch,b,bottom,aerialRoof)||renderHillEnclosure(batch,b,bottom))continue;
     const model={tri:batch.tri,quad:batch.quad,finishWalls:[]};
-    drawBuilding(THREE,model,b,groundHeight,orientedFrame,lid,access,signs.add);
+    drawBuilding(THREE,model,b,groundHeight,orientedFrame,lid,access,signs.add,roofParking);
     for(const finish of model.finishWalls)finish();
   }
-  return {styles,access};
+  return {styles,access,roofParking};
 }

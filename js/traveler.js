@@ -2,6 +2,7 @@ import {createCrockett} from './crockett.js';
 import {createBicycle} from './bicycle.js';
 import {createScooter,scooterRadius} from './e-scooter.js';
 import {createBikePhysics} from './bike-physics.js';
+import {parkedCarBlocks} from './parked-cars.js';
 import {createTravelerShadow} from './traveler-shadow.js';
 import {createFlightTrails} from './flight-trails.js';
 
@@ -116,8 +117,9 @@ export function createTraveler(T, scene, campus, groundContactY) {
     return clamp(sample.y-root.position.y,-.46,.46);
   }
 
-  const bikePhysics = createBikePhysics(campus,motion);
-  const scooterPhysics = createBikePhysics(campus,motion,'scooter');
+  const parked=(x,z,y)=>parkedCarBlocks(scene,x,z,y);
+  const bikePhysics = createBikePhysics(campus,motion,'bike',parked);
+  const scooterPhysics = createBikePhysics(campus,motion,'scooter',parked);
   function stop() {
     clearImpact();
     bikePhysics.stop();

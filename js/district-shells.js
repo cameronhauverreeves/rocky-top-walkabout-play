@@ -353,7 +353,7 @@ function facadeFeatures(ctx){
     }
   }
 }
-export function drawBuilding(THREE,batch,building,groundHeight,orientedFrame,flatRoof,access,sign) {
+export function drawBuilding(THREE,batch,building,groundHeight,orientedFrame,flatRoof,access,sign,roofParking=[]) {
   if(belowGrade(building))return;
   const boxes=makeBox(batch);
   function prepare(b,profile,allowSurvey) {
@@ -378,7 +378,7 @@ export function drawBuilding(THREE,batch,building,groundHeight,orientedFrame,fla
     let layers=profile.material||b.tags?.['building:material']||defaults[2];
     if(family==='apartment'&&profile.wall&&profile.wall.toLowerCase()==='#ffffff')layers='Stone';
     const material=({brick:'Brick',concrete:'Concrete',metal:'Metal',glass:'Metal',sandstone:'Stone',stone:'Stone',wood:'Siding'})[layers]||layers;
-    return {THREE,batch,building:b,profile,frame,bottom,base,top,entry,faces,box:boxes,facade,roof:flatRoof,groundHeight,access,sign,
+    return {THREE,batch,building:b,profile,frame,bottom,base,top,entry,faces,box:boxes,facade,roof:flatRoof,groundHeight,access,sign,roofParking,
       family,defaults,wall,trim,wallKey:'walls-exterior'+(['Brick','Concrete','Metal','Siding','Stone'].includes(material)?material:defaults[2]),
       glass:hex(profile.glass)?profile.glass:family==='cottage'?'#64777a':'#647e86',frameTint:family==='cottage'||family==='collegiate'?'#b8bab0':'#899294',reveal:'#a69886',
       styles:profile.windows||defaults[3],floorY,storyHeight,entryRise,envelope,defaultRoof};

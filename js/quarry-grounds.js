@@ -3,6 +3,7 @@ import { autumnCrowns } from './foliage.js';
 import {inRing,boundsOf} from './campus-surfaces.js';
 import {inkRandom} from './printed-surfaces.js';
 import {quarryProps} from './quarry-ground-props.js';
+import {addParkedCars} from './parked-cars.js';
 import {blendQuarryTerrainEdge,neighboringRoad} from './quarry-backdrop.js';
 import {quarryPools,deckRing,quarryCourt,gateApron,gateIsland,islandHeight,walks,drawQuarryAmenities,drawQuarryEntrance} from './quarry-amenities.js';
 
@@ -143,7 +144,7 @@ function parkingLayout(){
       for(let i=0;i<=n;i++){
         const x=a[0]+dx*i/n,z=a[1]+dz*i/n;
         lines.push([[x,z],[x+nx*row.depth,z+nz*row.depth]]);
-        if(i<n)bays.push({x:x+dx/(n*2)+nx*row.depth/2,z:z+dz/(n*2)+nz*row.depth/2,angle});
+        if(i<n)bays.push({x:x+dx/(n*2)+nx*row.depth/2,z:z+dz/(n*2)+nz*row.depth/2,angle,lot:lot.id,depth:row.depth});
       }
     }
   }
@@ -259,20 +260,7 @@ export function addQuarryGrounds(T,scene,approaches,backdrop){
   addPavementMarkings(T,scene,parking,height);
   drawQuarryAmenities(T,scene,props,deckY,height);
   drawQuarryEntrance(T,scene,props,height);
-  const groceryDoor=scene.userData.groceryDoor;
-  const trunks=addParkedCars(props,parking.bays,height,random,entries.onAccess);
-  scene.userData.parkedCars=trunks.map(({x,y,z,angle,width,len})=>({kind:'car',x,y,z,yaw:angle,halfWidth:width/2,halfLength:len/2}));
-  if(groceryDoor){
-    const [gx,gz]=groceryDoor.approach;
-    // Pick a boot facing the entrance so the walk doesn't go through its car.
-    let best=Infinity;
-    for(const trunk of trunks){
-      const [tx,tz]=trunk.stand,dx=gx-tx,dz=gz-tz;
-      if(dx*trunk.backX+dz*trunk.backZ<0)continue;
-      const distance=Math.hypot(dx,dz);
-      if(distance<best){groceryDoor.car=trunk;best=distance;}
-    }
-  }
+  populateQuarryParking(T,scene,props,parking.bays,height,entries.onAccess);
   for(const [x,z] of [[22,-25],[28,8],[-57,-37],[-57,-76],[26,-104],[31,-153],[-80,-155],[66,86],[-11,73],[-144,-194]]){
     if(onBuilding(x,z)||onRoad(x,z,.5)||entries.onAccess(x,z,.3))continue;
     const y=height(x,z),a=random()*6,dx=Math.cos(a),dz=Math.sin(a),post='#515850';
@@ -296,20 +284,50 @@ export function addQuarryGrounds(T,scene,approaches,backdrop){
     flightFloor:(x,z)=>Math.max(surfaceHeight(x,z),props.top(x,z))};
 }
 
-function addParkedCars({prop,boxObstacle},bays,height,random,onAccess){
-  const colors=['#9d9a8b','#c2bfaf','#486270','#635b55','#737572','#8f5751','#b3b3ac','#52645e'];
-  const trunks=[];
-  for(const {x,z,angle} of bays){
-    if(random()>.33 || onBuilding(x,z,1.3)||onRoad(x,z,.3)||onPath(x,z,.25)||onAccess(x,z,2.3)||!onLot(x,z))continue;
-    const a=angle+(random()>.5?Math.PI:0), y=height(x,z),width=1.71+random()*.12,len=3.75+random()*.61;
-    const c=colors[Math.floor(random()*colors.length)],p=(u,v,h)=>[x+u*Math.cos(a)+v*Math.sin(a),y+h,z-u*Math.sin(a)+v*Math.cos(a)];
+function populateQuarryParking(T,scene,{prop,boxObstacle},bays,height,onAccess){
+  const random=inkRandom(3081),spots=[],door=scene.userData.groceryDoor;
+  let grocerySpot,nearest=Infinity;
+  for(const {x,z,angle,lot,depth} of bays){
+    if(random()>.52)continue;
+    const compact=depth<4.7,yaw=angle+(random()>.48?Math.PI:0),sin=Math.sin(yaw),cos=Math.cos(yaw);
+    const halfLength=compact?1.87:2.33;
+    const fits=[-.96,0,.96].every(u=>[-halfLength,0,halfLength].every(v=>{
+      const px=x+cos*u+sin*v,pz=z-sin*u+cos*v;
+      return onLot(px,pz)&&!onBuilding(px,pz,.12)&&!onPath(px,pz,.12)&&!onRoad(px,pz,.03)&&!onAccess(px,pz,.18);
+    }));
+    if(!fits)continue;
+    // Adjacent surveyed rows sometimes bend into one another at the corner.
+    const overlap=spots.some(p=>{
+      const dx=x-p.x,dz=z-p.z;
+      if(Math.hypot(dx,dz)>5.15)return false;
+      const relative=yaw-p.yaw,c=Math.abs(Math.cos(relative)),s=Math.abs(Math.sin(relative));
+      return Math.abs(dx*cos-dz*sin)<1+.98*c+p.halfLength*s &&
+        Math.abs(dx*sin+dz*cos)<halfLength+.98*s+p.halfLength*c &&
+        Math.abs(dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw))<1+.98*c+halfLength*s &&
+        Math.abs(dx*Math.sin(p.yaw)+dz*Math.cos(p.yaw))<p.halfLength+.98*s+halfLength*c;
+    });
+    if(overlap)continue;
+    const spot={x,z,yaw,compact,lot,halfLength};spots.push(spot);
+    if(!door)continue;
+    const dx=door.approach[0]-x,dz=door.approach[1]-z,distance=Math.hypot(dx,dz);
+    if(-sin*dx-cos*dz<2.7||distance>=nearest)continue;
+    nearest=distance;grocerySpot=spot;
+  }
+  let general=spots;
+  if(grocerySpot){
+    // The opening trunk in the Building 1 scene is articulated for this sedan.
+    const {x,z,yaw:a}=grocerySpot,y=height(x,z),width=1.78,len=4.05,c='#69807c';
+    const p=(u,v,h)=>[x+u*Math.cos(a)+v*Math.sin(a),y+h,z-u*Math.sin(a)+v*Math.cos(a)];
     prop('box',...p(0,0,.57),width,.52,len,c,a);prop('box',...p(0,-.12,.96),width*.89,.42,len*.53,'#566867',a);
     prop('box',...p(0,-.16,1.185),width*.86,.055,len*.47,c,a);
     for(const u of [-width/2,width/2])for(const v of [-len*.29,len*.29])prop('round',...p(u*.97,v,.32),.55,.18,.55,'#424541',a,0,Math.PI/2);
     for(const u of [-width*.33,width*.33])prop('box',...p(u,len*.5,.65),.33,.10,.029,'#d9d6bb',a);
     boxObstacle(x,z,width+.08,len+.08,a,y+1.24);
     const backX=-Math.sin(a),backZ=-Math.cos(a);
-    trunks.push({x,z,y,angle:a,len,width,backX,backZ,stand:[x+backX*(len/2+.6),z+backZ*(len/2+.6)]});
+    const stand=[x+backX*(len/2+.6),z+backZ*(len/2+.6)];
+    door.car={x,z,y,angle:a,len,width,backX,backZ,stand};
+    scene.userData.parkedCars=[{kind:'car',x,z,y,yaw:a,halfWidth:width/2,halfLength:len/2,lot:grocerySpot.lot}];
+    general=spots.filter(p=>p!==grocerySpot&&touchLine(p.x,p.z,stand,door.approach)>2.85);
   }
-  return trunks;
+  addParkedCars(T,scene,general,height);
 }

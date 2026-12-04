@@ -15,6 +15,8 @@ import {buildings} from './campus-footprints.js';
 import {districtCover} from './district-ground-cover.js';
 import {quadCover,addQuadGrounds,quadWorksBlocked} from './quad-grounds.js';
 import {addLotMarkings} from './lot-markings.js';
+import {campusParkingSpaces} from './campus-parking-spaces.js';
+import {addParkedCars} from './parked-cars.js';
 import {addRailwayGround} from './railway-ground.js';
 import {addHillGrounds, hillReplacesPath} from './hill-grounds.js';
 import { addDistrictFields } from './district-fields.js';
@@ -562,10 +564,11 @@ export function* campusBuildSteps(THREE,scene){
   yield [52, 'Raising the campus buildings'];
   // The photographed Gate 21 foregate replaces its mapped one-story extrusion.
   const skip=new Set([ayres.id,stadium.id,hperId,'w1313509601','w1187509570']);
-  const {styles,access}=yield* campusBuildingSteps(THREE,buildings,survey,batch,skip);
+  const {styles,access,roofParking}=yield* campusBuildingSteps(THREE,buildings,survey,batch,skip);
   yield [58, 'Shaping the riverfront'];
   addDistrictFields(batch,ground.height);
   addLotMarkings(batch,ground.height);
+  addParkedCars(THREE,scene,[...campusParkingSpaces(),...roofParking],ground.height);
   addRailwayGround(batch,ground.height);
   addWaterfrontEdges(batch,ground.height);
   const worksBlocked=addNeylandWorks(batch,ground.height);

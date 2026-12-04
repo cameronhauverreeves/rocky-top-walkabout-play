@@ -115,6 +115,7 @@ function beam(ctx,a,b,r,color){
   const point=(v,i)=>[v[0]+p.x*Math.cos(i*Math.PI/3)+q.x*Math.sin(i*Math.PI/3),v[1]+p.y*Math.cos(i*Math.PI/3)+q.y*Math.sin(i*Math.PI/3),v[2]+p.z*Math.cos(i*Math.PI/3)+q.z*Math.sin(i*Math.PI/3)];
   for(let i=0;i<6;i++)ctx.batch.quad('structure',point(a,i),point(a,i+1),point(b,i+1),point(b,i),color);
 }
+const volHallResidence=footprints.find(b=>b.id==='w489415656').ring;
 function parkingStructure(ctx,ring,top,levels,mark) {
   cap(ctx,ring,top,'#a19d93');
   for(let row=1;row<=levels;row++)cap(ctx,ring,top-row*3.05,'#8e8c82');
@@ -127,7 +128,19 @@ function parkingStructure(ctx,ring,top,levels,mark) {
     }
     for(let i=0;i<=n;i++){const u=l*i/n;slab(ctx,f,u-.22,u+.22,top-levels*3.05,top,.03,-.6,'#9c968a');}
     if(mark&&l>25){
-      for(let s=2.8;s<l-2;s+=2.85){ctx.batch.quad('structure',f.point(s-.05,top+.023,-1.12),f.point(s+.05,top+.023,-1.12),f.point(s+.05,top+.023,-5.85),f.point(s-.05,top+.023,-5.85),'#e4dfcb');}
+      for(let s=2.8;s<l-2;s+=2.85){
+        ctx.batch.quad('structure',f.point(s-.05,top+.023,-1.12),f.point(s+.05,top+.023,-1.12),f.point(s+.05,top+.023,-5.85),f.point(s-.05,top+.023,-5.85),'#e4dfcb');
+        if(s+2.85>=l-2)continue;
+        const middle=s+1.425,[x,,z]=f.point(middle,top,-3.48);
+        const seed=Math.abs(Math.round(x*7+z*13));
+        if(seed%11>5)continue;
+        // The apartments sit on part of the same concrete slab.
+        const exposed=[-1,0,1].every(u=>[-5.85,-3.48,-1.12].every(d=>{
+          const [px,,pz]=f.point(middle+u,top,d);
+          return inRing(px,pz,ring)&&!inRing(px,pz,volHallResidence);
+        }));
+        if(exposed)ctx.roofParking.push({x,z,y:top,yaw:Math.atan2(f.nx,f.nz)+(seed%3===0?Math.PI:0),lot:ctx.building.id});
+      }
     }
   }
 }

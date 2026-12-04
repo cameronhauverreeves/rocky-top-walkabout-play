@@ -114,6 +114,13 @@ export function addCurrentDetails(ctx){
       for(const [l,r] of [[.025,.17],[.37,.51],[.52,.66],[.84,.978]]){
         const stripe=[[v,l],[v,r],[v+thickness,r],[v+thickness,l]];
         batch.quad('structure',...stripe.map(([f,t])=>{const p=across(f,t);return[p[0],top+.045,p[1]];}),'#eee9cf');
+        if(j===25)continue;
+        const station=(j+.5)/26,[x,z]=across(station,(l+r)/2);
+        const seed=Math.abs(Math.round(x*17+z*7));
+        if(seed%13>6)continue;
+        const start=across(station,l),end=across(station,r);
+        const yaw=Math.atan2(end[0]-start[0],end[1]-start[1])+(seed%3?0:Math.PI);
+        ctx.roofParking.push({x,z,y:top+.025,yaw,lot:id});
       }
     }
     return;

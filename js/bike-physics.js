@@ -14,7 +14,7 @@ const surfaces = {
 };
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 
-export function createBikePhysics(campus, motion, vehicle='bike') {
+export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlocks) {
   const electric = vehicle==='scooter';
   const maxSteer = (electric ? 54 : 35) * Math.PI / 180;
   const turningGrip = electric ? 1.65 : 1;
@@ -120,6 +120,8 @@ export function createBikePhysics(campus, motion, vehicle='bike') {
       Math.abs(floor-campus.surfaceHeight(player.x,player.z,currentY)) <= .32;
     const dropping = (inAir && !landsOnRise) || floor < currentY-.32;
     const bodyY = dropping ? currentY : floor;
+    // At riding speed the scooter handles vehicle contact with its crash animation.
+    if ((!electric || Math.abs(motion.speed)<1.1) && parkedCarBlocks?.(x,z,bodyY)) return false;
     if (!Number.isFinite(floor) || !campus.canStand(x,z,currentY)) {
       contactX=x; contactZ=z; contactY=currentY; return false;
     }
