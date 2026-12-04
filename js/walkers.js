@@ -6,7 +6,8 @@ export {createCampusWalkerFactory} from './campus-person.js';
 // Parts turning about the same joint share a mesh and its vertex-colour ink.
 export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, {quarry=false,canStand}={}) {
   const makePerson=createCampusWalkerFactory(T);
-  const walkers=activityRoutes(pathSegments,quarry).map((path,i)=>{
+  // The library cyclist belongs to the same takeable fleet as the other student riders.
+  const walkers=activityRoutes(pathSegments,quarry).filter(path=>path.role!=='cyclist').map((path,i)=>{
     const rig=makePerson(path,i);
     const {figure}=rig;
     scene.add(figure);

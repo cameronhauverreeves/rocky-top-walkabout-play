@@ -28,6 +28,7 @@ import {createChallengeMarker} from './challenge-marker.js';
 import {createChallengeBoard} from './challenge-board.js';
 import {addRideBoosts} from './ride-boosts.js';
 import {createSharedRides} from './shared-rides.js';
+import {createStudentRiders} from './student-riders.js';
 import {nearbyParkedCars,parkedCarBlocks} from './parked-cars.js';
 import { createTraveler, angleDifference } from './traveler.js';
 import { createFollowCamera } from './follow-camera.js';
@@ -86,7 +87,7 @@ audio.setVolume(volume);
 const progressKey = atQuarry ? 'rocky-top-walkabout:quarry:visited:v1' : 'rocky-top-walkabout:visited:v1';
 let district, guides = campusGuides, visited = new Set();
 let renderer, camera, scene, campus, updateWalkers;
-let traveler, followCamera, flight, traffic, rideBoosts, sharedRides;
+let traveler, followCamera, flight, traffic, rideBoosts, sharedRides, studentRiders;
 const encounters=createScooterEncounters();
 let challengeStorage;
 try { challengeStorage = window.localStorage; } catch {}
@@ -118,6 +119,7 @@ let riding = false;
 let rideType = 'bike';
 let orbitHold = 0;
 let nearest = null;
+let nearbyLandmark, promptedRide;
 let selected = 'ayres';
 let lastFrame = 0;
 let lastMap = 0;
@@ -320,6 +322,13 @@ async function initializeWorld(showStage) {
     }
     if(!district)traffic=createCampusTraffic(THREE,scene,campus.surfaceHeight,campus.canStand);
     sharedRides = createSharedRides(THREE,scene,campus,{district:atQuarry?'quarry':'campus',storage:tabStorage});
+    if (!district) {
+      studentRiders = createStudentRiders(THREE,scene,campus,{
+        isClaimed:sharedRides.isClaimed,
+        canTake:sharedRides.canClaimOccupied,
+        tryClaim:sharedRides.claimOccupied
+      });
+    }
     await showStage(92, 'Inking the scenery');
     applyPosterInks(THREE, scene);
     resetPosition();
@@ -439,6 +448,7 @@ function frame(now) {
     Object.assign(activityViewer,{x:player.x,z:player.z,y:flying?flight.state.y:player.floorY,
       floorY:flying?flight.state.y:player.floorY,heading:traveler.motion.yaw,yaw:player.yaw,
       speed:flying?flight.state.speed:traveler.motion.speed,travelMode:flying?'fly':riding?rideType:'walk'});
+    studentRiders?.update(active ? dt : 0,activityViewer);
     if (!reducedMotion.matches || Math.hypot(player.x-crowdX, player.z-crowdZ) > 12) {
       updateWalkers?.(campusTime, activityViewer);
       crowdX = player.x; crowdZ = player.z;
@@ -494,7 +504,7 @@ function frame(now) {
         lastPosition = position;
         refreshHud();
         refreshMaps();
-      }
+      } else if (studentRiders && !flying && !riding) refreshInteraction();
       lastMap = now;
     }
   }
@@ -637,7 +647,13 @@ function parkingPose() {
 }
 function nearbyRide(kind) {
   if (!active || flying || riding || player.fallSpeed != null) return null;
-  return sharedRides?.nearest(parkingPose(),kind);
+  const pose = parkingPose();
+  const parked = sharedRides?.nearest(pose,kind);
+  const occupied = studentRiders?.nearby(pose,kind);
+  if (!parked) return occupied;
+  if (!occupied) return parked;
+  const distance = ride => Math.hypot(ride.x-player.x,ride.z-player.z);
+  return distance(occupied) < distance(parked) ? occupied : parked;
 }
 function findRide(kind) {
   const ride = sharedRides?.nearest(parkingPose(),kind,Infinity);
@@ -676,21 +692,28 @@ function landingSpot() {
   return {x:nearest.viewX,z:nearest.viewZ,floorY:campus.surfaceHeight(nearest.viewX,nearest.viewZ,nearest.viewY)};
 }
 
-function setTravelMode(mode, resumeRideId) {
+function setTravelMode(mode, {heldId, target} = {}) {
   if (!renderer || mode === travelMode()) return;
   if (mode === 'fly' && !challengeGame.flightUnlocked) { showFlightProgress(); return; }
+  let pickup;
   if (mode === 'bike' || mode === 'scooter') {
     const carried = sharedRides?.held;
-    if (!(resumeRideId && carried?.id === resumeRideId && carried.kind === mode)) {
+    if (!(heldId && carried?.id === heldId && carried.kind === mode)) {
       if (riding || flying) { announce('Get back on foot to pick up another ride'); return; }
-      const ride = nearbyRide(mode);
-      if (!ride || !sharedRides.mount(ride.id,parkingPose())) {
-        announce('Walk up to a parked ' + mode + ' to ride it');
+      if (!active || player.fallSpeed != null) return;
+      const pose = parkingPose();
+      const ride = target ?? sharedRides.nearest(pose,mode);
+      if (ride && ride.kind === mode) {
+        pickup = ride.occupied ? studentRiders?.take(ride.id,pose) : sharedRides.mount(ride.id,pose);
+      }
+      if (!pickup) {
+        announce(ride?.occupied ? 'That rider is out of reach' : 'Walk up to a parked ' + mode + ' to ride it');
+        refreshInteraction();
         return;
       }
-      Object.assign(player,{x:ride.x,z:ride.z,floorY:ride.y,yaw:ride.yaw});
-      eyeFloor = ride.y;
-      traveler.motion.yaw = ride.yaw;
+      Object.assign(player,{x:pickup.x,z:pickup.z,floorY:pickup.y,yaw:pickup.yaw});
+      eyeFloor = pickup.y;
+      traveler.motion.yaw = pickup.yaw;
       mapLookup = null;
       get('map-lookup').hidden = true;
     }
@@ -704,7 +727,7 @@ function setTravelMode(mode, resumeRideId) {
   orbitHold = 0;
   let message = '';
   encounters.reset();
-  let carriedSpeed = 0, heading = traveler.motion.yaw;
+  let carriedSpeed = pickup?.speed ?? 0, heading = traveler.motion.yaw;
   if (player.fallSpeed != null) {
     if (riding) {
       carriedSpeed = traveler.motion.speed;
@@ -743,6 +766,7 @@ function setTravelMode(mode, resumeRideId) {
     traveler.motion.speed = carriedSpeed;
     if (mode==='scooter') message = touchQuery.matches ? 'Push forward for throttle · Pull back to brake' : '↑ to accelerate · ← → to steer · ↓ to brake';
     else message = touchQuery.matches ? 'Push up to pedal · Left or right to steer' : '↑ to pedal · ← → to steer · ↓ to brake';
+    if (pickup?.occupied) message = (mode==='scooter' ? 'Scooter taken' : 'Bike taken') + ' · ' + message;
   } else traveler.stop();
   followCamera.reset();
   updateMode();
@@ -951,14 +975,8 @@ function refreshHud() {
   get('place-name').textContent=place;
   get('elevation-label').hidden=!Number.isFinite(floor);
   get('elevation-value').textContent=Number.isFinite(floor)?Math.round((floor+(district?.datum ?? terrainDatumM))*3.28084)+' ft elev.':'';
-  const deskSign = campus?.nearDeskSign?.(player.x,player.z);
-  const postcard = nearbyPostcard();
-  const exchange = nearbyExchange();
-  const parked = nearbyRide();
-  const canInspect = active && !delivery?.animating && !flying && (exchange || postcard || deskSign || parked || shortest < 14);
-  inspectButton.hidden = !canInspect;
-  inspectButton.classList.toggle('errand-action', Boolean(exchange));
-  if (canInspect) inspectButton.lastElementChild.textContent = exchange || (postcard ? 'Stamp postcard · ' + guides[postcard].title : deskSign ? 'Read desk sign' : parked ? 'Ride this ' + parked.kind : 'Inspect ' + nearest.title);
+  nearbyLandmark = shortest < 14 ? nearest : null;
+  refreshInteraction();
   const completion = visited.size + ' / ' + landmarks.length;
   const compactCount = get('compact-count'), compactText = visited.size + '/' + landmarks.length;
   if (compactCount.textContent !== compactText) compactCount.textContent = compactText;
@@ -984,6 +1002,30 @@ function refreshHud() {
 }
 
 let mapLookup;
+function refreshInteraction() {
+  let action = '', exchange;
+  promptedRide = null;
+  if (active && !delivery?.animating && !flying) {
+    exchange = nearbyExchange();
+    const postcard = nearbyPostcard();
+    if (exchange) action = exchange;
+    else if (postcard) action = 'Stamp postcard · ' + guides[postcard].title;
+    else if (campus?.nearDeskSign?.(player.x,player.z)) action = 'Read desk sign';
+    else {
+      promptedRide = nearbyRide();
+      if (promptedRide) action = (promptedRide.occupied ? 'to steal ' : 'to ride ') + promptedRide.kind;
+      else if (nearbyLandmark) action = 'Inspect ' + nearbyLandmark.title;
+    }
+  }
+  inspectButton.toggleAttribute('hidden', !action);
+  inspectButton.classList.toggle('errand-action', Boolean(exchange));
+  inspectButton.classList.toggle('ride-action', Boolean(promptedRide));
+  const prefix = get('ride-action-prefix');
+  prefix.toggleAttribute('hidden', !promptedRide);
+  const input = touchQuery.matches ? 'Tap' : 'Press';
+  if (prefix.textContent !== input) prefix.textContent = input;
+  if (inspectButton.lastElementChild.textContent !== action) inspectButton.lastElementChild.textContent = action;
+}
 function locateOnMap(x,z,title,showDistance=false) {
   mapLookup = {x,z,title,showDistance};
   Object.assign(fullMapView, {cx:x,cz:z,zoom:Math.max(3,fullMapView.zoom)});
@@ -1246,7 +1288,7 @@ function resumeCrossing(){
   eyeFloor=player.floorY;resetTraveler();start(false);
   const mode=q.get('mode'), rideId=q.get('ride');
   if (mode === 'fly' && challengeGame.flightUnlocked) setTravelMode('fly');
-  else if (rideId && sharedRides.held?.id === rideId && sharedRides.held.kind === mode) setTravelMode(mode,rideId);
+  else if (rideId && sharedRides.held?.id === rideId && sharedRides.held.kind === mode) setTravelMode(mode,{heldId:rideId});
   if(flying)flight.launch(player,{y:Math.max(eye,campus.flightFloor(x,z)+.2),yaw:heading,speed:Math.min(67,Math.max(0,speed))});
   if(riding)traveler.motion.speed=Math.max(-2,Math.min(27,speed));
   player.yaw=lookYaw;player.pitch=pitch;
@@ -1604,8 +1646,12 @@ function rollInFlight() {
   if (!flight.roll(direction) && !flight.state.roll) announce('Gain a little speed and height to roll.');
 }
 get('fly-roll').addEventListener('click',rollInFlight);
-function inspectNearby() {
+function inspectNearby(ride = promptedRide) {
   if (delivery?.animating) return;
+  if (ride) {
+    setTravelMode(ride.kind,{target:ride});
+    return;
+  }
   if (inspectButton.hidden) {
     if (riding) setTravelMode('walk');
     return;
@@ -1630,13 +1676,17 @@ function inspectNearby() {
     }
   }
   if (campus?.nearDeskSign?.(player.x,player.z)) announce(ROBINSON_DEDICATION);
-  else {
-    const ride = nearbyRide();
-    if (ride) setTravelMode(ride.kind);
-    else if (nearest) openGuide(nearest.id);
-  }
+  else if (nearbyLandmark) openGuide(nearbyLandmark.id);
 }
-inspectButton.addEventListener('click', inspectNearby);
+// A passing student can move between touch-down and release. Act on the
+// vehicle the player tapped and let the proximity check validate its new pose.
+let pressedRide;
+inspectButton.addEventListener('pointerdown', () => { pressedRide = promptedRide; });
+inspectButton.addEventListener('pointercancel', () => { pressedRide = undefined; });
+inspectButton.addEventListener('click', event => {
+  inspectNearby(event.detail ? pressedRide : promptedRide);
+  pressedRide = undefined;
+});
 
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.addEventListener('close', syncSoundPause);

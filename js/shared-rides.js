@@ -1,10 +1,14 @@
 import { parkedCarBlocks } from './parked-cars.js';
 import { parkedRideMesh } from './parked-ride-model.js';
 import { sharedRideSites } from './shared-ride-sites.js';
+import { studentRideSites } from './student-ride-routes.js';
 
 const storageKey = 'rocky-top-walkabout:shared-rides:v1';
 const pickupRadius = 3.2;
-const siteById = new Map(sharedRideSites.map(site => [site.id,site]));
+const movingPickupRadius = 4;
+const sites = [...sharedRideSites,...studentRideSites];
+const siteById = new Map(sites.map(site => [site.id,site]));
+const studentIds = new Set(studentRideSites.map(site=>site.id));
 const validLocation = spot => spot && ['campus','quarry'].includes(spot.district) &&
   [spot.x,spot.z,spot.y,spot.yaw].every(Number.isFinite);
 
@@ -12,8 +16,8 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
   let saved;
   try { saved=JSON.parse(storage?.getItem(storageKey)); } catch {}
   const moved = new Map(Object.entries(saved?.moved ?? {}).filter(([id,spot])=>siteById.has(id) && validLocation(spot)));
-  let heldId = siteById.has(saved?.held) ? saved.held : null;
-  const meshes = Object.fromEntries(['bike','scooter'].map(kind=>[kind,parkedRideMesh(T,scene,kind,sharedRideSites.length)]));
+  let heldId = siteById.has(saved?.held) && (!studentIds.has(saved.held) || moved.has(saved.held)) ? saved.held : null;
+  const meshes = Object.fromEntries(['bike','scooter'].map(kind=>[kind,parkedRideMesh(T,scene,kind,sites.length)]));
   const pose = new T.Object3D();
   let focus=null;
   let available=[];
@@ -25,7 +29,9 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     return {...site,x:spot.x,z:spot.z,y,yaw:spot.yaw,district:spot.district};
   }
   function redraw() {
-    available=sharedRideSites.filter(site=>site.id!==heldId).map(site=>record(site.id)).filter(ride=>ride.district===district);
+    // A student's vehicle joins the parked fleet after its first handover.
+    available=sites.filter(site=>site.id!==heldId && (!studentIds.has(site.id) || moved.has(site.id)))
+      .map(site=>record(site.id)).filter(ride=>ride.district===district);
     drawNearby();
   }
   function drawNearby() {
@@ -51,7 +57,7 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     try { storage?.setItem(storageKey,JSON.stringify({held:heldId,moved:Object.fromEntries(moved)})); } catch {}
   }
   function reachable(player,ride,distance) {
-    if(!Number.isFinite(player.floorY) || Math.abs(player.floorY-ride.y)>1.15)return false;
+    if(!Number.isFinite(player.floorY) || !Number.isFinite(ride.y) || Math.abs(player.floorY-ride.y)>1.15)return false;
     const steps=Math.max(1,Math.ceil(distance/.32));
     for(let i=1;i<=steps;i++) {
       const t=i/steps, x=player.x+(ride.x-player.x)*t, z=player.z+(ride.z-player.z)*t;
@@ -70,15 +76,31 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     }
     return nearest;
   }
-  function mount(id,player) {
-    const ride=available.find(item=>item.id===id);
-    if(heldId || !ride)return null;
-    const distance=Math.hypot(player.x-ride.x,player.z-ride.z);
-    if(!(distance<=pickupRadius) || !reachable(player,ride,distance))return null;
+  function hold(ride) {
+    const id=ride.id;
     heldId=id;
     moved.set(id,{district,x:ride.x,z:ride.z,y:ride.y,yaw:ride.yaw});
     redraw();persist();
     return ride;
+  }
+  function mount(id,player) {
+    const ride=available.find(item=>item.id===id);
+    if(heldId || !ride)return null;
+    const distance=Math.hypot(player.x-ride.x,player.z-ride.z);
+    return distance<=pickupRadius && reachable(player,ride,distance) ? hold(ride) : null;
+  }
+  function isClaimed(id) {
+    return studentIds.has(id) && moved.has(id);
+  }
+  function canClaimOccupied(ride,player) {
+    if(heldId || !studentIds.has(ride?.id) || isClaimed(ride.id)) return false;
+    const site=siteById.get(ride.id);
+    if(site.district!==district || site.kind!==ride.kind || !Number.isFinite(ride.yaw)) return false;
+    const distance=Math.hypot(player.x-ride.x,player.z-ride.z);
+    return distance<=movingPickupRadius && reachable(player,ride,distance);
+  }
+  function claimOccupied(ride,player) {
+    return canClaimOccupied(ride,player) ? hold(ride) : null;
   }
   function parkingSpot(player) {
     const yaw=player.yaw,cos=Math.cos(yaw),sin=Math.sin(yaw);
@@ -112,5 +134,6 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     moved.set(heldId,spot);return releaseHeld();
   }
   redraw();
-  return {nearest,mount,park,remember,releaseHeld,setFocus,parked:()=>available,get held(){return record(heldId);}};
+  return {nearest,mount,park,isClaimed,canClaimOccupied,claimOccupied,remember,releaseHeld,setFocus,
+    parked:()=>available,get held(){return record(heldId);}};
 }

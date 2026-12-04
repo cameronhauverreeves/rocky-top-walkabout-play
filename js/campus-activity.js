@@ -21,10 +21,7 @@ function offset(points, side) {
   });
 }
 
-function hodgesPlaza() {
-  const porch=[[64.56,-118.14],[65.66,-115.69],[67.58,-111.36],[68.63,-108.95]];
-  const towardUnion=[[69.94,-107.79],...hillWalk.slice(7,26),[125.8,-151.8]];
-  const towardMall=[[67.70,-106.08],[66.61,-103.37],[66.40,-100.10],[67.04,-97.71],...hillWalk.slice(0,3).reverse()];
+export function libraryCycleRoute() {
   // The cyclist loops around the round pedestrian plaza beside the library.
   // At second 12 the westbound student waits on the edge to let them pass.
   const bike=[[49.85,-81.07],[63.53,-93.54],[67.67,-97.33],[67.01,-100.25],
@@ -40,13 +37,20 @@ function hodgesPlaza() {
     const a=step*Math.PI/6;
     insideLane.push([cx+rx*Math.cos(a)-rz*Math.sin(a),cz+rz*Math.cos(a)+rx*Math.sin(a)]);
   }
+  return route('Cyclist circling the library plaza',insideLane,{speed:2.65,
+    role:'cyclist',loop:true,cycle:36.4});
+}
+
+function hodgesPlaza() {
+  const porch=[[64.56,-118.14],[65.66,-115.69],[67.58,-111.36],[68.63,-108.95]];
+  const towardUnion=[[69.94,-107.79],...hillWalk.slice(7,26),[125.8,-151.8]];
+  const towardMall=[[67.70,-106.08],[66.61,-103.37],[66.40,-100.10],[67.04,-97.71],...hillWalk.slice(0,3).reverse()];
   return [
     route('Students leaving Hodges · library to Union',[...offset(porch,-.44),...towardUnion],{
       speed:1.2,halfPeriod:91,voices:[[0,13]],gesture:'talk'}),
     route('Students leaving Hodges · waiting at the plaza',[...offset(porch,.44),...towardMall],{
       speed:1.2,halfPeriod:91,waits:{4:3.9},voices:[[0,13]],gesture:'talk'}),
-    route('Cyclist circling the library plaza',insideLane,{speed:2.65,
-      role:'cyclist',loop:true,cycle:36.4}),
+    libraryCycleRoute(),
   ];
 }
 

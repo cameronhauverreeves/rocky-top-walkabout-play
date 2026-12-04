@@ -68,7 +68,7 @@
         <div class="intro-copy">
           <p class="eyebrow"><span class="rule"></span>KNOXVILLE, TENNESSEE</p>
           <h1>Explore<br><em>Rocky Top.</em></h1>
-          <p><span id="intro-description">Start on foot as Davy Crockett. Look for parked bikes and orange scooters.</span> <span class="keyboard-onboarding">Use the arrow keys to walk and turn.</span><span class="touch-onboarding">Use the stick to walk and turn.</span></p>
+          <p><span id="intro-description">Start on foot as Davy Crockett. Pick up a parked ride or steal one from a passing student.</span> <span class="keyboard-onboarding">Use the arrow keys to walk and turn. Press <kbd>E</kbd> beside a ride.</span><span class="touch-onboarding">Use the stick to walk and turn. Tap the prompt beside a ride.</span></p>
           <div class="intro-actions">
             <button id="intro-challenges" class="primary start-button" type="button" hidden><span class="play-icon" aria-hidden="true"></span>Play a challenge</button>
             <button id="start-button" class="primary start-button" type="button" disabled>Start exploring</button>
@@ -106,7 +106,7 @@
         <button id="fly-down" type="button" aria-label="Dive">Dive</button>
         <button id="fly-roll" type="button" aria-label="Barrel roll">Roll</button>
       </div>
-      <button id="inspect-button" class="inspect-button" type="button" hidden><kbd>E</kbd><span></span></button>
+      <button id="inspect-button" class="inspect-button" type="button" aria-keyshortcuts="E" hidden><span id="ride-action-prefix" hidden>Press</span> <kbd>E</kbd> <span></span></button>
       <div id="activity-overlays">
         <div id="active-route" hidden><span><strong id="route-title">Hodges to Ayres</strong><span id="route-status"></span></span><button id="end-route" type="button" aria-label="End guided walk">×</button></div>
         <button id="challenge-hud" type="button" aria-label="View active challenge" hidden>
@@ -229,13 +229,13 @@
     <dl class="control-list keyboard-guide">
       <div><dt>Walk</dt><dd><kbd>↑</kbd> walks forward and <kbd>↓</kbd> backs up. <kbd>←</kbd> and <kbd>→</kbd> turn Davy, even while standing still. WASD works the same way.</dd></div>
       <div><dt>Run</dt><dd>Hold <kbd>Shift</kbd> while walking.</dd></div>
-      <div><dt>Bike / scooter</dt><dd>Walk up to a parked ride and press <kbd>E</kbd> to get on. Use Find a ride to see the closest one on the map. Select Get off to park. <kbd>↑</kbd> accelerates, <kbd>←</kbd> / <kbd>→</kbd> steer, and <kbd>↓</kbd> or <kbd>Space</kbd> brakes. From a stop, press <kbd>↓</kbd> again to back up. Ride across orange chevrons for a speed boost.</dd></div>
+      <div><dt>Bike / scooter</dt><dd>Walk up to a parked bike or scooter and press <kbd>E</kbd> to ride it. Beside a student riding one, press <kbd>E</kbd> when the prompt says Steal. Use Find a ride to see the closest one on the map. Select Get off to park. <kbd>↑</kbd> accelerates, <kbd>←</kbd> / <kbd>→</kbd> steer, and <kbd>↓</kbd> or <kbd>Space</kbd> brakes. From a stop, press <kbd>↓</kbd> again to back up. Ride across orange chevrons for a speed boost.</dd></div>
       <div><dt>Fly</dt><dd>Complete three different campus challenges to unlock flight. Press <kbd>F</kbd> to take off or land. Use the arrows to change speed and steer. <kbd>Space</kbd> climbs, <kbd>Q</kbd> dives, <kbd>Shift</kbd> boosts and <kbd>R</kbd> rolls.</dd></div>
       <div><dt>Explore</dt><dd><kbd>M</kbd> opens the map, <kbd>E</kbd> inspects a nearby landmark and <kbd>?</kbd> opens these controls.</dd></div>
     </dl>
     <dl class="control-list touch-guide">
       <div><dt>Walk</dt><dd>Push the stick up to walk forward and pull down to back up. Push left or right to turn.</dd></div>
-      <div><dt>Travel mode</dt><dd>Walk up to a parked bike or scooter and tap the ride prompt. Tap Get off to leave it there. Find a ride shows the nearest one on the map.</dd></div>
+      <div><dt>Travel mode</dt><dd>Tap the ride prompt next to a parked bike or scooter. To take a passing student’s ride, tap the steal prompt beside them. Tap Get off to leave it there. Find a ride shows the nearest one on the map.</dd></div>
       <div><dt>Ride</dt><dd>Push forward to accelerate. Steer sideways and pull back to brake. To back up, let go at a stop and pull back again. Ride across orange chevrons for a boost.</dd></div>
       <div><dt>Fly</dt><dd>Complete three different challenges to earn Fly. Steer with the stick, push fully forward to boost, and use Climb, Dive or Roll. Tap Land to return to the ground.</dd></div>
       <div><dt>Explore</dt><dd>Tap the minimap to travel or the landmark prompt to inspect.</dd></div>

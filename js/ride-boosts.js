@@ -26,6 +26,43 @@ export const rideBoostPads=[
   strip('greenway','Third Creek Greenway',way('w1256948446.1'),110,0,1.14),
   strip('gate21','Gate 21 plaza approach',pedWalk,353,0,1.22),
   strip('loudoun','Lake Loudoun Boulevard',way('w1028729953'),32,2.7,1.2),
+  // Residence halls and the west campus.
+  strip('presidential','Presidential Court',way('w686926247'),112,0,0.95),
+  strip('west-housing','Dogwood and Magnolia',way('w962532638'),88,0,0.95),
+  strip('trecs','TRECS',way('w962900070'),70,0,0.95),
+  strip('commons','Terrace Avenue',way('w19522097'),190,1.25,1.21),
+  strip('cald','Caledonia Avenue',way('w19531012'),136,1.25,1.21),
+  strip('lake','South 21st Street at Lake Avenue',way('w608314342'),64,1.25,1.21),
+  strip('ag','University Commons Way',way('w830696998'),52,1.25,1.21),
+  strip('morgan','Morgan Circle',way('w962879202'),16,0,0.95),
+  strip('johnson','Third Creek Greenway at Joe Johnson Drive',way('w244055820'),154,0,1.21),
+  strip('helton','Todd Helton Drive',way('w19542138'),340,1.25,1.21),
+  strip('creek-east','Third Creek Greenway',way('w244055820'),34,0,1.21),
+
+  // Fort Sanders, the Union and the academic walks.
+  strip('laurel','Clinch Avenue sidewalk',way('w963578266'),112,0,0.95),
+  strip('white','White Avenue',way('w19547832'),592,1.25,1.21),
+  strip('fort','Clinch Avenue in Fort Sanders',way('w830696984'),688,1.25,1.21),
+  strip('baker','Baker Center',way('w686988711'),190,0,0.95),
+  strip('cumberland','Cumberland at Strong Hall',way('w1351812189'),106,0,0.95),
+  strip('law','College of Law',way('w1353249318'),64,0,0.95),
+  strip('union-west','Student Union · Volunteer Boulevard',way('w1353246904'),34,0,0.95),
+  strip('ped-west','Ped Walkway west',way('w686926248'),136,0,0.95),
+  strip('quad','Brown and Music',way('w1474042886'),376,0,1.21),
+  strip('art','Volunteer Boulevard at Art and Architecture',way('w686936668'),112,0,0.95),
+
+  // Athletics, the Hill and the river.
+  strip('stokely','Johnny Majors Drive at Stokely',way('w515682141'),40,1.25,1.21),
+  strip('the-hill','Ayres access',way('w268824113'),64,0,0.95),
+  strip('middle','Middle Drive',way('w135678403'),226,1.25,1.21),
+  strip('engineering','Tickle Engineering',way('w666187111'),214,0,0.95),
+  strip('second-creek','Second Creek Greenway',way('w268646613'),172,0,1.21),
+  strip('greenway-east','Neyland Greenway east',way('w244055815'),196,0,1.21),
+  strip('river','Vol Navy greenway',way('w1081680111'),178,0,1.21),
+  strip('arena','Arena riverfront',way('w947417771'),298,0,1.21),
+  strip('ag-greenway','Neyland Greenway south',way('w268825562'),142,0,1.21),
+  strip('henley','Henley Bridge approach',way('w635389097'),16,0,0.95),
+  strip('riverwalk','Riverwalk Greenway',way('w734020445'),82,0,0.95),
 ];
 
 const halfLength=2.05;

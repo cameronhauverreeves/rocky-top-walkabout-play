@@ -1,6 +1,6 @@
 import { vehicleParts } from './vehicle-parts.js';
 
-export function parkedRideMesh(T,scene,kind,capacity) {
+export function parkedRideMesh(T,scene,kind,capacity,kickstand=true) {
   const group=new T.Group(), {assembly,spindle,dispose}=vehicleParts(T);
   const p=assembly(group,kind), ink='#24383a', orange='#ff8118', gold='#ffa744', cream='#fff0be', alloy='#a2b5ac';
   const rod=(a,b,r,c)=>p.rod(a,b,r,c,spindle);
@@ -42,7 +42,7 @@ export function parkedRideMesh(T,scene,kind,capacity) {
     rod([.055,.72,.60],[.063,radius,.54],.01,alloy);
     p.box([0,.726,.69],[.064,.031,.014],'#ce4730');
     rod([0,.857,-.31],[0,.857,-.345],.029,cream);
-    rod([-.028,.31,.18],[-.17,.013,.30],.013,alloy);
+    if(kickstand)rod([-.028,.31,.18],[-.17,.013,.30],.013,alloy);
   } else {
     p.box([0,.153,.05],[.246,.083,.74],ink);
     p.box([0,.184,.05],[.25,.023,.74],orange);
@@ -58,7 +58,7 @@ export function parkedRideMesh(T,scene,kind,capacity) {
     p.box([0,.252,.51],[.113,.030,.29],ink);
     rod([0,radius,axle],[0,.13,.38],.041,ink);
     p.box([0,.247,.66],[.076,.033,.014],'#df4d32');
-    rod([-.085,.137,.16],[-.167,.013,.24],.011,alloy);
+    if(kickstand)rod([-.085,.137,.16],[-.167,.013,.24],.011,alloy);
   }
   const model=p.finish().children[0];
   dispose();
