@@ -1,4 +1,4 @@
-import { challenges } from './campus-challenges.js';
+import { challenges, flightChallengeGoal } from './campus-challenges.js';
 import { makePath, along } from './campus-surfaces.js';
 import { createChallengeNavigation, nearestStation, routeFromStation } from './challenge-navigation.js';
 
@@ -143,13 +143,16 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
       button.setAttribute('aria-label', [verb + ' ' + challenge.title, challenge.description.replace(/[.!]$/, ''), action.dataset.record].filter(Boolean).join('. '));
       button.classList.toggle('is-current', current);
     }
+    get('flight-reward').textContent = game.flightUnlocked
+      ? 'Flight unlocked · Use Fly to take off.'
+      : 'Unlock flight · ' + game.completedCount + ' of ' + flightChallengeGoal + ' different challenges completed';
     get('challenge-total').textContent = completed + ' of ' + challenges.length + ' completed';
     get('leave-challenge').hidden = get('restart-challenge').hidden = !game.active;
     resultBox.hidden = !result;
     if (result) {
       const c = find(result.id);
       resultBox.textContent = '✓ ' + c.title + ' complete' +
-        (c.timed ? ' · ' + clock(result.elapsed) + (result.personalBest ? ' · Personal best!' : '') : '!');
+        (c.timed ? ' · ' + clock(result.elapsed) + (result.personalBest ? ' · Personal best!' : '') : '!') + (result.earnedFlight ? ' · Flight unlocked!' : '');
     }
   }
 
@@ -204,12 +207,12 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     if (startLine) {
       text = (mode === 'bike' || mode === 'scooter')
         ? 'Cross the line on Andy Holt in the direction of the boost strips.'
-        : 'Reach the Andy Holt start line, then cross it on a bike or scooter.';
+        : 'Pick up a bike or scooter by the Andy Holt start line, then ride across.';
     } else if (!route && direct > target.radius + 2) {
       text = 'Head toward the marker. A mapped route will appear near a connected path.';
     }
     const landing = mode === 'fly' && direct < 18 && !challenge.timed;
-    if (landing) text = 'Switch to Walk to reach the marker on the ground.';
+    if (landing) text = 'Land to reach the marker on the ground.';
     const turn = get('challenge-turn');
     turn.hidden = !text || (!startLine && !landing && direct < target.radius + 1);
     if (!turn.hidden) turn.textContent = text;
@@ -238,6 +241,7 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     const index = errands.indexOf(challenge);
     nextErrand = [...errands.slice(index+1), ...errands.slice(0,index)].find(activity => !game.record(activity.id).finishes);
     get('next-errand').textContent = nextErrand ? 'Next · ' + nextErrand.title : 'More challenges';
+    get('delivery-reward').hidden = !event.earnedFlight;
     get('delivery-receipt').hidden = false;
   }
   function dismissReceipt() {

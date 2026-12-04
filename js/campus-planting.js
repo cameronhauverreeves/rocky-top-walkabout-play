@@ -4,6 +4,7 @@ import { waterfrontCover } from './waterfront-ground.js';
 import { createLawnCoverage } from './lawn-coverage.js';
 import {plantAndyHolt} from './andy-holt-planting.js';
 import {parkCrowns} from './fraternity-green.js';
+import {musicBlockBeds,musicBlockCrowns} from './music-block-grounds.js';
 
 const gardenTypes = new Set(['flowerbed','shrubbery','garden']);
 const artificialTypes = new Set(['construction','pitch','swimming_pool','track','sand','bleachers']);
@@ -47,7 +48,7 @@ function indexPoint(grid,entry,margin) {
 }
 
 export function prepareCampusPlanting(terrain,network,buildings,landcover,points,canopy,clearAt=()=>false,waters=[],finishes=[]) {
-  const plantedAreas=[...landcover,...routeBeds];
+  const plantedAreas=[...landcover,...routeBeds,...musicBlockBeds];
   const built=indexPolygons([...buildings,...waters]);
   // Surveyed road edges can extend beyond the width stored on a centerline.
   // Later planted islands supersede the asphalt beneath them.
@@ -117,6 +118,7 @@ export function prepareCampusPlanting(terrain,network,buildings,landcover,points
     individual(point.x,point.z,measured?.[2],measured?.[3],true);
   }
   for(const [x,z] of cityTreeSites)individual(x,z,undefined,undefined,true);
+  for(const [x,z,r] of musicBlockCrowns)individual(x,z,r,'spreading',true);
   for(const [x,z,r] of parkCrowns){
     if(!nearPoint(standing,x,z,r*.85))individual(x,z,r,'round',false);
   }

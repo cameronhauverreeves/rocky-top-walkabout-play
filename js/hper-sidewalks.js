@@ -1,4 +1,5 @@
 import {hperLocal,hperPoint} from './hper.js';
+import {roadOutlines,summittAprons} from './hper-road-survey.js';
 import {walkPlan,concreteMesh,crossingMesh,plantedCurbs,trimmedSpans,trimmedWalkMesh} from './hper-walk-survey.js';
 
 const worldRing=ring=>ring.map(([u,v])=>hperPoint(u,v));
@@ -107,6 +108,10 @@ const parkingEnvelope=[
   [[184.3,-31.8],[215.2,-31.5],[225,-24.5],[228,-14.5],[226,8],[228,24],[227.5,33.1],[212.3,36.2],[190,33.2],[183,31.7],[183.7,28.2],[188.1,27.8],[188,-24.2]]
 ];
 for(const ring of parkingEnvelope)hperStreetCover.unshift({type:'asphalt',ring:worldRing(ring)});
+// Carry the curb-to-curb finish under the draped mesh, including the shoulders
+// at the Pat Head Summitt bend where the original road centerline cuts the corner.
+hperStreetCover.unshift(...roadOutlines.map(shape=>({...shape,type:'asphalt'})),
+  ...summittAprons.map(shape=>({...shape,type:'concrete'})));
 export function hperReplacesBay(x,z){
   if(x< -550||x> -309||z<292||z>450)return false;
   const [u,v]=hperLocal(x,z);

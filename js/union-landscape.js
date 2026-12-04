@@ -2,7 +2,8 @@
 // The USGS ground survey predates these terraces. Each constructed surface
 // below supplies both its visible top and the floor picked by the walker.
 import { along, inRing, SpatialGrid } from './campus-surfaces.js';
-import { landcover } from './geography.js';
+import { drawGalleryApron, galleryApronFloor, gallerySoilCeiling } from './mortgage-plaza.js';
+import { landcover, points } from './geography.js';
 
 const axisLength=Math.hypot(.414,.910),ux=-.414/axisLength,uz=-.910/axisLength;
 const origin=[147.83,-313.48];
@@ -35,6 +36,7 @@ export function addUnionLandscape(THREE,batch,sticks,network,ground) {
     blocks.add({x,z,dx,dz,d2:dx*dx+dz*dz,width,low,high,endLow,endHigh},
       Math.min(x,ex)-width,Math.min(z,ez)-width,Math.max(x,ex)+width,Math.max(z,ez)+width);
   }
+  drawGalleryApron(batch,registerBlock);
   function blocked(x,z,previous){
     return blocks.get(x,z).some(b=>{
       const t=b.d2?clamp(((x-b.x)*b.dx+(z-b.z)*b.dz)/b.d2,0,1):0;
@@ -121,9 +123,21 @@ export function addUnionLandscape(THREE,batch,sticks,network,ground) {
     sticks.push([lawnPoint(u,v,y),lawnPoint(u,v,y+.75),.065,metal]);
     for(const s of [-.9,.9]){
       disc(u,v+s,y+.41,.26,8,'#565959');
-      sticks.push([lawnPoint(u,v+s,y+.03),lawnPoint(u,v+s,y+.41),.045,metal]);
+      const rear=v+s+Math.sign(s)*.22;
+      for(const side of [-.18,.18]){
+        sticks.push([lawnPoint(u+side,rear,y+.025),lawnPoint(u+side,rear,y+.80),.024,metal]);
+        sticks.push([lawnPoint(u+side,v+s-Math.sign(s)*.16,y+.025),lawnPoint(u+side,v+s-Math.sign(s)*.16,y+.41),.024,metal]);
+      }
+      for(const h of [.64,.74]){
+        batch.quad('structure',lawnPoint(u-.22,rear,y+h),lawnPoint(u+.22,rear,y+h),
+          lawnPoint(u+.22,rear,y+h+.065),lawnPoint(u-.22,rear,y+h+.065),'#465957');
+      }
     }
     registerBlock(world(u,v),world(u,v),.59,y,y+.76);
+  }
+  for(const table of galleryTables){
+    const {x,z}=table;
+    bistro(...local(x,z),galleryApronFloor(x,z));
   }
   // Crosswalk from the Walters side and central auditorium doors are offset.
   // Use the finished project photograph to anchor the north flight to Fulmer
@@ -453,6 +467,8 @@ export function addUnionLandscape(THREE,batch,sticks,network,ground) {
     }
   }
   function surface(x,z,previous){
+    const galleryFloor=galleryApronFloor(x,z);
+    if(galleryFloor!==undefined)return galleryFloor;
     if(x>178&&x<198&&z> -203&&z< -177&&inRing(x,z,picnicCourt)){
       const y=picnicLevel(x,z);
       if(!Number.isFinite(previous)||previous<y+2.1)return y;
@@ -468,6 +484,8 @@ export function addUnionLandscape(THREE,batch,sticks,network,ground) {
     return patchAt(u,v);
   }
   function terrainCeiling(x,z){
+    const galleryCeiling=gallerySoilCeiling(x,z);
+    if(Number.isFinite(galleryCeiling))return galleryCeiling;
     // A grid vertex just outside this low terrace can still support a triangle
     // whose tip crosses the dining floor. Cut one full grid diagonal past the
     // footprint, along the soil side of the existing retaining wall.
@@ -486,4 +504,8 @@ export function addUnionLandscape(THREE,batch,sticks,network,ground) {
 
 const terraceTables=[[190.8,-188.32],[193.31,-193.82],[192.23,-191.10],[187.46,-183.91],
   [189.43,-186.03],[189.60,-194.41],[192.66,-197.19]];
-export const unionTerraceFurniture=new Set([271,273,274,278,282,283,284].map(n=>'n14306510'+n));
+const galleryTables=points.filter(p=>p.type==='picnic_table'&&galleryApronFloor(p.x,p.z)!==undefined);
+export const unionTerraceFurniture=new Set([
+  ...[271,273,274,278,282,283,284].map(n=>'n14306510'+n),
+  ...galleryTables.map(p=>p.id)
+]);

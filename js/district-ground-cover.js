@@ -11,5 +11,6 @@ import {quadCover} from './quad-grounds.js';
 import {neighborhoodCover} from './neighborhood-grounds.js';
 import {fraternityGreen} from './fraternity-green.js';
 import {westRailCover} from './west-rail-survey.js';
+import {musicBlockCover} from './music-block-grounds.js';
 
-export const districtCover=[...neighborhoodCover,fraternityGreen,...westRailCover,...fieldCover,...hillCover,...quadCover,...activeCampusCover,...currentCover,...waterfrontCover,...neylandWorksCover,...hperStreetCover];
+export const districtCover=[...neighborhoodCover,fraternityGreen,...westRailCover,...fieldCover,...hillCover,...quadCover,...activeCampusCover,...currentCover,...waterfrontCover,...neylandWorksCover,...musicBlockCover,...hperStreetCover];

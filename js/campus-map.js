@@ -207,6 +207,24 @@ export function drawMap(canvas, landmarks, player, visited, selected, options = 
     ctx.setLineDash([4,3]); ctx.lineWidth=2.2; ctx.strokeStyle='#ffac4a'; ctx.stroke();
     ctx.restore();
   }
+  if (options.parkedRides?.length && (options.full || !options.flying)) {
+    ctx.save();
+    ctx.font = 'bold 9px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const drawn = [];
+    for (const ride of options.parkedRides) {
+      const x = left+ride.x*scale, y = top+ride.z*scale;
+      if (x<3 || x>w-3 || y<3 || y>h-3) continue;
+      if (!options.full && Math.hypot(ride.x-player.x,ride.z-player.z) > 90) continue;
+      if (drawn.some(mark => Math.hypot(x-mark[0],y-mark[1])<13)) continue;
+      drawn.push([x,y]);
+      disk(ctx,x,y,6.5,'#254641');
+      ctx.fillStyle = ride.kind === 'bike' ? '#e4f4df' : '#ffc06b';
+      ctx.fillText(ride.kind === 'bike' ? 'B' : 'S',x,y+.4);
+    }
+    ctx.restore();
+  }
   if (!options.full) {
     for (const l of landmarks) {
       const x = left + l.x * scale, y = top + l.z * scale;

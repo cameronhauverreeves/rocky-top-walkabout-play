@@ -68,7 +68,7 @@
         <div class="intro-copy">
           <p class="eyebrow"><span class="rule"></span>KNOXVILLE, TENNESSEE</p>
           <h1>Explore<br><em>Rocky Top.</em></h1>
-          <p><span id="intro-description">Explore Rocky Top as Davy Crockett.</span> <span class="keyboard-onboarding">Use the arrow keys to walk and turn.</span><span class="touch-onboarding">Use the stick to walk and turn.</span></p>
+          <p><span id="intro-description">Start on foot as Davy Crockett. Look for parked bikes and orange scooters.</span> <span class="keyboard-onboarding">Use the arrow keys to walk and turn.</span><span class="touch-onboarding">Use the stick to walk and turn.</span></p>
           <div class="intro-actions">
             <button id="intro-challenges" class="primary start-button" type="button" hidden><span class="play-icon" aria-hidden="true"></span>Play a challenge</button>
             <button id="start-button" class="primary start-button" type="button" disabled>Start exploring</button>
@@ -116,7 +116,7 @@
           <span class="challenge-readings"><span id="challenge-bearing" aria-hidden="true">↑</span><span id="challenge-distance"></span><span id="challenge-cargo" hidden></span><span id="challenge-clock" hidden></span></span>
         </button>
         <section id="delivery-receipt" aria-label="Delivery complete" hidden>
-          <div role="status"><span id="delivery-heading"></span><strong id="delivery-reply"></strong></div>
+          <div role="status"><span id="delivery-heading"></span><strong id="delivery-reply"></strong><span id="delivery-reward" class="flight-reward" hidden>Flight unlocked! Use Fly to take off.</span></div>
           <div class="delivery-actions"><button id="next-errand" type="button">Next errand</button><button id="keep-exploring" type="button">Keep exploring</button></div>
         </section>
       </div>
@@ -124,10 +124,10 @@
       <div class="scene-bottom">
         <div class="location-label"><span class="location-dot"></span><div class="location-readout"><span id="area-label"><span id="place-name">The Hill</span><span id="elevation-label" hidden><span class="location-separator"> · </span><span id="elevation-value"></span></span></span><span id="sound-cue" hidden></span></div></div>
         <div class="view-controls" id="view-controls" role="group" aria-label="Travel and camera controls" hidden>
-          <button id="walk-button" type="button" aria-pressed="true">Walk</button>
-          <button id="bike-button" type="button" aria-label="Bike" title="Ride a bike (B)" aria-pressed="false">Bike<span id="bike-speed" hidden><span id="bike-pace">0</span> mph</span></button>
-          <button id="scooter-button" type="button" aria-label="E-scooter" title="Ride an e-scooter (V)" aria-pressed="false">Scooter<span id="scooter-speed" hidden><span id="scooter-pace">0</span> mph</span></button>
-          <button id="fly-button" type="button" aria-label="Fly" aria-pressed="false">Fly<span id="fly-speed" hidden><span id="fly-pace">0</span> mph</span></button>
+          <button id="walk-button" type="button">Find a ride</button>
+          <span class="ride-readout" id="bike-button" hidden>Bike<span id="bike-speed"><span id="bike-pace">0</span> mph</span></span>
+          <span class="ride-readout" id="scooter-button" hidden>Scooter<span id="scooter-speed"><span id="scooter-pace">0</span> mph</span></span>
+          <button id="fly-button" type="button" aria-pressed="false"><svg id="flight-lock" aria-hidden="true" width="11" height="13" viewBox="0 0 12 15" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 6V4a3 3 0 0 1 6 0v2"/><rect x="1" y="6" width="10" height="8" rx="1.5"/></svg> <span id="fly-label">Flight</span><span id="fly-speed" hidden><span id="fly-pace">0</span> mph</span></button>
           <button id="center-view" hidden type="button" aria-label="Center view behind Davy" title="Center view behind Davy (C)"><span class="center-icon" aria-hidden="true">◎</span>Center<span class="center-suffix"> view</span></button>
           <button id="home-button" type="button" aria-label="Return to The Hill" title="Return to The Hill"><span aria-hidden="true">⌂</span></button>
         </div>
@@ -140,9 +140,7 @@
         <span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> <b id="travel-hint">Walk &amp; turn</b></span>
         <span id="look-hint" hidden></span>
         <span><kbd id="pace-hint-key">⇧</kbd> <b id="shift-hint">Run</b></span>
-        <span><kbd>B</kbd> Bike</span>
-        <span><kbd>V</kbd> Scooter</span>
-        <span><kbd id="action-hint-key">E</kbd> <b id="action-hint">Inspect</b></span>
+        <span><kbd id="action-hint-key">E</kbd> <b id="action-hint">Interact</b></span>
       </div>
       <div class="touch-hint" id="touch-hint">Use the stick to walk and turn</div>
       <span class="status-place">KNOXVILLE, TN</span>
@@ -155,6 +153,7 @@
       <button class="close-button" type="button" aria-label="Close challenges">×</button>
     </div>
     <p class="challenge-intro">Choose a challenge, then find your first stop from wherever you are on campus.</p>
+    <p id="flight-reward" class="flight-reward"></p>
     <div id="challenge-result" role="status" hidden></div>
     <div id="challenge-list"></div>
     <details id="postcard-album" hidden><summary>Your postcards <span id="postcard-count"></span></summary><div id="postcard-prints"></div></details>
@@ -177,6 +176,7 @@
       <div class="map-zoom"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="zoom-home" type="button" aria-label="Fit campus">Fit</button></div>
     </div>
     <div class="map-instructions"><span id="map-instructions-text">Choose a landmark to jump to its viewpoint.</span><span class="progress-count" id="map-progress">0 / 8 explored</span></div>
+    <p id="ride-map-key" hidden><b>B</b> Parked bike <b>S</b> Parked scooter</p>
     <div class="map-list" id="map-list" aria-label="Fast travel destinations"></div>
     <div id="map-travel-actions">
       <button id="map-regional-route" class="map-walk" type="button">Travel to Quarry Trail <span>Start at Henley Bridge · via South Knoxville</span></button>
@@ -229,15 +229,15 @@
     <dl class="control-list keyboard-guide">
       <div><dt>Walk</dt><dd><kbd>↑</kbd> walks forward and <kbd>↓</kbd> backs up. <kbd>←</kbd> and <kbd>→</kbd> turn Davy, even while standing still. WASD works the same way.</dd></div>
       <div><dt>Run</dt><dd>Hold <kbd>Shift</kbd> while walking.</dd></div>
-      <div><dt>Bike / scooter</dt><dd><kbd>↑</kbd> accelerates, <kbd>←</kbd> / <kbd>→</kbd> steer, and <kbd>↓</kbd> or <kbd>Space</kbd> brakes. From a stop, press <kbd>↓</kbd> again to back up. Ride across orange chevrons for a speed boost.</dd></div>
-      <div><dt>Fly</dt><dd>Press <kbd>F</kbd> to take off or land. Use the arrows to change speed and steer. <kbd>Space</kbd> climbs, <kbd>Q</kbd> dives, <kbd>Shift</kbd> boosts and <kbd>R</kbd> rolls.</dd></div>
+      <div><dt>Bike / scooter</dt><dd>Walk up to a parked ride and press <kbd>E</kbd> to get on. Use Find a ride to see the closest one on the map. Select Get off to park. <kbd>↑</kbd> accelerates, <kbd>←</kbd> / <kbd>→</kbd> steer, and <kbd>↓</kbd> or <kbd>Space</kbd> brakes. From a stop, press <kbd>↓</kbd> again to back up. Ride across orange chevrons for a speed boost.</dd></div>
+      <div><dt>Fly</dt><dd>Complete three different campus challenges to unlock flight. Press <kbd>F</kbd> to take off or land. Use the arrows to change speed and steer. <kbd>Space</kbd> climbs, <kbd>Q</kbd> dives, <kbd>Shift</kbd> boosts and <kbd>R</kbd> rolls.</dd></div>
       <div><dt>Explore</dt><dd><kbd>M</kbd> opens the map, <kbd>E</kbd> inspects a nearby landmark and <kbd>?</kbd> opens these controls.</dd></div>
     </dl>
     <dl class="control-list touch-guide">
       <div><dt>Walk</dt><dd>Push the stick up to walk forward and pull down to back up. Push left or right to turn.</dd></div>
-      <div><dt>Travel mode</dt><dd>Tap Walk, Bike, Scooter or Fly along the bottom of the scene.</dd></div>
+      <div><dt>Travel mode</dt><dd>Walk up to a parked bike or scooter and tap the ride prompt. Tap Get off to leave it there. Find a ride shows the nearest one on the map.</dd></div>
       <div><dt>Ride</dt><dd>Push forward to accelerate. Steer sideways and pull back to brake. To back up, let go at a stop and pull back again. Ride across orange chevrons for a boost.</dd></div>
-      <div><dt>Fly</dt><dd>Steer with the stick, push fully forward to boost, and use Climb, Dive or Roll. Tap Walk to land.</dd></div>
+      <div><dt>Fly</dt><dd>Complete three different challenges to earn Fly. Steer with the stick, push fully forward to boost, and use Climb, Dive or Roll. Tap Land to return to the ground.</dd></div>
       <div><dt>Explore</dt><dd>Tap the minimap to travel or the landmark prompt to inspect.</dd></div>
     </dl>
     <fieldset class="camera-settings" id="sound-settings">

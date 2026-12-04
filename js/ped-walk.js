@@ -342,7 +342,7 @@ export function addPedWalk(THREE,batch,sticks,network,terrain,landcover,points=[
   terraceSurface(THREE,batch,haslamDoorApron,(x,z)=>floorHaslam(x,z)+.026,'#c9beaa','pavers');
   terraceSurface(THREE,batch,hillArrival,floorArrival,'#c5bcae');
   // The upper lawn and the two union courtyards have surveyed paving outlines.
-  const paveIds=new Set(['w1313518864','w1313518871','w1313518872','w1314246175','w1314758190','w1314758191','w1314758192','w1314758200']);
+  const paveIds=new Set(['w1313518864','w1313518865','w1313518871','w1313518872','w1314246175','w1314758190','w1314758191','w1314758192','w1314758200']);
   for(const area of landcover)if(paveIds.has(area.id))terraceSurface(THREE,batch,area.ring,(x,z)=>terrain(x,z)+.095,'#cfc7b8');
   function blocked(x,z,previous) {
     if(x<131||x>315||z< -335||z> -148)return false;

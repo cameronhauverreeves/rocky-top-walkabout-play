@@ -1,6 +1,7 @@
 import { westDeckWays, westDeckLevel, kingstonDeckProfile } from './west-deck-levels.js';
 import { walkwayWidth } from './ped-paths.js';
 import { upperEntryDeck } from './ped-upper.js';
+import {musicEntryBridge} from './music-block-grounds.js';
 import { henleyDeckY, henleyWalkY, isHenleyWay } from './henley-bridge.js';
 // Distances and heights are metres in the same local frame as the USGS survey.
 export class SpatialGrid {
@@ -85,6 +86,10 @@ export function buildSurfaceNetwork(ways, terrain) {
     return h;
   }
   for (const path of bridges) {
+    if(path.id===musicEntryBridge.id){
+      path.deckY=()=>musicEntryBridge.floor;
+      continue;
+    }
     if(westDeckWays.has(path.id)){
       const lip=path.type==='footway'?.105:path.type==='cycleway'?.015:0;
       path.deckY=d=>{const p=along(path,d);return westDeckLevel(p.x,p.z)+lip;};

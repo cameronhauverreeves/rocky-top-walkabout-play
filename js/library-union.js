@@ -283,7 +283,10 @@ function circleDriveEntry(batch) {
 const unionRing=buildings.find(b=>b.id==='w681635821').ring;
 const linkCorners=[4,10,105,107].map(i=>unionRing[i]);
 const linkDeck=37.35;
-export function underUnionGallery(x,z,floor){return floor+1.74<linkDeck && inRing(x,z,linkCorners);}
+// The mapped edge bows slightly outside the straight line of the glazing.
+// Use every footprint vertex so walkers can enter beneath it from Fulmer.
+const galleryPassage=[...unionRing.slice(4,11),...unionRing.slice(105,108)];
+export function underUnionGallery(x,z,floor){return floor+1.74<linkDeck && inRing(x,z,galleryPassage);}
 
 function unionLink(batch,eave) {
   // Both glazed gallery walls span the narrow neck in the mapped footprint.

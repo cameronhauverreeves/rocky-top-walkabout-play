@@ -63,6 +63,7 @@ export const challenges = [
 ];
 
 const byId = new Map(challenges.map(challenge => [challenge.id, challenge]));
+export const flightChallengeGoal = 3;
 const saveKey = 'rocky-top-walkabout:challenges:v1';
 const rideMode = mode => mode === 'bike' || mode === 'scooter';
 const emptyRecord = () => ({ finishes: 0, bestSeconds: null });
@@ -97,6 +98,7 @@ export function createChallenges(storage) {
   const target = () => definition()?.steps[state.active.step] ?? null;
   const record = id => state.records[id] ?? emptyRecord();
   const checkpoint = id => state.checkpoints[id] ?? 0;
+  const completedCount = () => Object.keys(state.records).length;
   function save() {
     try {
       // Elapsed times belong to uninterrupted rides. Only checkpoint progress
@@ -143,8 +145,9 @@ export function createChallenges(storage) {
     const old = record(id), personalBest = challenge.timed && (!old.bestSeconds || elapsed < old.bestSeconds);
     const bestSeconds = personalBest ? elapsed : old.bestSeconds;
     state.records[id] = { finishes: old.finishes + 1, bestSeconds };
+    const earnedFlight = old.finishes === 0 && completedCount() === flightChallengeGoal;
     quit();
-    return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds };
+    return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds, earnedFlight };
   }
   function update({ x, z, y, mode, dt }) {
     const challenge = definition();
@@ -200,5 +203,8 @@ export function createChallenges(storage) {
   function inspect(id, pose) {
     return canInspect(id, pose) ? advance() : null;
   }
-  return { start, quit, checkpoint, interrupt, update, inspect, canInspect, interact, canInteract, record, get active() { return state.active; }, get target() { return target(); } };
+  return { start, quit, checkpoint, interrupt, update, inspect, canInspect, interact, canInteract, record,
+    get completedCount() { return completedCount(); },
+    get flightUnlocked() { return completedCount() >= flightChallengeGoal; },
+    get active() { return state.active; }, get target() { return target(); } };
 }

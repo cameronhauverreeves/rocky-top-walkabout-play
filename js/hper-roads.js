@@ -59,6 +59,9 @@ export function gridTriangles(T,polygon,emit) {
 }
 
 export function addHperRoads(T,batch,survey,hardscape){
+  // Follow the short changes of grade at Brown's promenade, the corner by
+  // Temple, and the uphill landing of the Music Center's footbridge.
+  hardscape.surveyBounds.push([-254,116,-163,191],[-114,185,-74,230]);
   const tiles=new Set();
   const tile=(x,z)=>Math.floor(x/10)*2048+Math.floor(z/10);
   const {clearRoadBed,terrainCeiling}=roadGrading(survey,boundsOf(roadOutlines.flatMap(p=>p.ring)));

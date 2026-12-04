@@ -1,4 +1,5 @@
 import {walkObstacles} from './walk-obstacles.js';
+import {musicEntryBridge} from './music-block-grounds.js';
 // Architectural profiles for mapped teaching buildings. Photographs are reference
 // material only; the window bays, portals, columns and roof details are geometry.
 const classrooms = slug => 'https://classrooms.utk.edu/'+slug+'/';
@@ -327,6 +328,19 @@ function music(ctx) {
   for(const offset of [-4.71,4.71]){
     const [x,,z]=f.point(c+offset,y,2.29);
     ctx.box(x,y+1.69,z,.83,3.43,.83,-Math.atan2(f.dz,f.dx),'#ad8067');
+  }
+  // Faces 14 and 15 share the jamb at the parking footbridge. Set each
+  // glazed leaf and transom at deck level above the loading drive.
+  for(const [face,left,right] of [[f,f.length-1.64,f.length],[ctx.faces[15],0,1.64]]){
+    const floor=musicEntryBridge.floor;
+    glazing(face,left,right,floor+.03,floor+2.82,.83,'#405e68',1.65,1);
+    for(const jamb of [left+.045,right-.045])
+      face.panel(jamb-.045,jamb+.045,floor+.03,floor+2.82,.87,'structure','#b6c3bc');
+    face.panel(left,right,floor+2.17,floor+2.23,.87,'structure','#b6c3bc');
+    const handle=face===f?right-.17:left+.17;
+    face.panel(handle-.028,handle+.028,floor+.82,floor+1.27,.92,'structure','#ced1be');
+    face.panel(left,right,floor+.03,floor+.22,.87,'structure','#879994');
+    face.band(left,right,floor+2.82,floor+2.99,1.22,'#849995',.70);
   }
 }
 function minKao(ctx) {

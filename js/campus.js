@@ -216,7 +216,7 @@ function* addGround(THREE,scene,height,surfaces,approach,union,stadium,coverage,
   // Build the same stations along shared tile edges wherever a focus crosses one.
   const [cx,cz]=approach.center;
   const regions=[[-57,-491,23,-389],[304,-441,413,-361],[cx-22,cz-22,cx+22,cz+22],[237,-349,324,-271],
-    [111,-392,184,-293],[128,-220,217,-129],[238,-252,299,-194],[343,-55,399,17],[326,-164,402,-124],[363,-94,428,-45]];
+    [111,-392,184,-293],[127,-312,153,-272],[128,-220,217,-129],[238,-252,299,-194],[343,-55,399,17],[326,-164,402,-124],[363,-94,428,-45]];
   function stations(start,end,axis,regions,surveyZones) {
     const coords=[];
     for(let v=start;v<end;v+=baseSize){

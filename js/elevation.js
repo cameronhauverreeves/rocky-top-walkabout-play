@@ -1,3 +1,4 @@
+import { mortgagePlazaGround } from './mortgage-plaza.js';
 import { westApproachGround } from './west-deck-levels.js';
 // Public-domain USGS 3DEP bare-earth terrain. The survey's absolute vertical
 // datum is NAVD88. Rendered y is measured in meters above terrainDatumM.
@@ -53,5 +54,6 @@ export function groundHeight(x, z) {
   const i = row * columns + col;
   const top = elevations[i] * (1 - fx) + elevations[i + 1] * fx;
   const bottom = elevations[i + columns] * (1 - fx) + elevations[i + columns + 1] * fx;
-  return westApproachGround(x,z,(top * (1 - fz) + bottom * fz) / 10);
+  const measured = (top * (1 - fz) + bottom * fz) / 10;
+  return mortgagePlazaGround(x,z,westApproachGround(x,z,measured));
 }
