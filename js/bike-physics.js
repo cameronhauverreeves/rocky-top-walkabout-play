@@ -80,7 +80,13 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const power = electric ? 35 : sprint ? 9.2 : 4.9;
     const launch = electric ? 3.65 : sprint ? 3.7 : 3.15;
     const drive = backing ? -2.2 * clamp(1-speed/1.4,0,1) : Math.max(0,pedal)*Math.min(launch,power/Math.max(1,speed));
-    const drag = (airDrag+surface.roughDrag*(electric?1.6:1))*speed*speed + surface.rolling*cosSlope;
+    // The scooter's motor carries it up a hill or a flight of steps: it cancels
+    // most of the grade, and climbing treads rattle less than bouncing down them.
+    const climbing = electric && direction > 0 && sinSlope > .02 && !backing;
+    const onSteps = surface === surfaces.steps;
+    const roughness = electric ? (climbing && onSteps ? .28 : 1.6) : 1;
+    const drag = (airDrag+surface.roughDrag*roughness)*speed*speed + surface.rolling*cosSlope*(climbing && onSteps ? .55 : 1);
+    const hillAssist = climbing ? Math.max(0,pedal) * Math.min(6.5, gravity*sinSlope) * (onSteps ? .82 : .62) : 0;
     const brakeGrip = surface === surfaces.paved ? 6.7 : Math.min(5.7,surface.cornering+1.35);
     const braking = brake * Math.max(brakeGrip,gravity*Math.abs(sinSlope)+1.15);
     // A rider can plant a foot to start on a steep verge in either direction.
@@ -93,7 +99,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     // The painted strip pushes through the tires. The last half second eases
     // out and braking cuts the assist immediately, even in a corner.
     const assist=charged ? 12.4*Math.min(1,motion.boostTime/.45)*clamp((boostCap-v)/2.25,0,1) : 0;
-    const a = (drive+pushing+assist)*(1-brake) - gravity*sinSlope - direction*(drag+braking);
+    const a = (drive+pushing+assist+hillAssist)*(1-brake) - gravity*sinSlope - direction*(drag+braking);
     const next = v + a*h;
     // Crossing zero ends the roll. Starting in the other direction takes its own input.
     if (direction*next <= 0) return 0;

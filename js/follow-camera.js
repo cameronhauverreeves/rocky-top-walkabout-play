@@ -175,19 +175,44 @@ export function createFollowCamera(T, scene, camera) {
   const { reach, groundContactY } = cameraSurfaces(T, scene);
   const pivot = new T.Vector3(), direction = new T.Vector3();
   const oldPivot = new T.Vector3(), oldDirection = new T.Vector3();
-  let arm = NaN, available = NaN, oldLength = NaN, oldAspect = NaN, oldFov = NaN;
-  function reset() { arm = available = NaN; }
-  function update({ x, z, floorY, yaw, pitch, riding = false, flying = false, bank = 0, dt = 1 / 60, speed = 0 }) {
+  let arm = NaN, available = NaN, oldLength = NaN, oldAspect = NaN, oldFov = NaN, lift = 0;
+  function reset() { arm = available = NaN; lift = 0; }
+  // How far the boom must swing up so the camera clears rising ground behind
+  // Davy (a hill or a flight of steps he is descending) instead of being
+  // shoved into his back by the terrain.
+  function liftOverGround(ground, elevation, length, floorY, yaw) {
+    let needed = 0;
+    for (const fraction of [.5, .75, 1]) {
+      const reachOut = length*fraction;
+      for (let k = 0; k < 8; k++) {
+        const e = elevation + needed, out = reachOut*Math.cos(e);
+        const gx = pivot.x + Math.sin(yaw)*out, gz = pivot.z + Math.cos(yaw)*out;
+        const g = ground(gx, gz, floorY);
+        if (!Number.isFinite(g) || pivot.y + reachOut*Math.sin(e) >= g + .35 + .75*fraction) break;
+        needed += .07;
+        if (elevation + needed > .95) return .95 - elevation;
+      }
+    }
+    return needed;
+  }
+  function update({ x, z, floorY, yaw, pitch, riding = false, flying = false, bank = 0, dt = 1 / 60, speed = 0, ground }) {
     const t = Math.max(0, Math.min(dt, 0.1)), clamp = T.MathUtils.clamp;
     // The boom orbits Davy while the lens follows the player's aim. Capping
     // the boom keeps the camera above the pavement even when looking skyward.
-    const elevation = flying ? clamp(.10-pitch,-.70,1.35) : clamp(.22-pitch,-.17,1.23);
-    const horizontal = Math.cos(elevation);
-    direction.set(Math.sin(yaw) * horizontal, Math.sin(elevation), Math.cos(yaw) * horizontal);
+    let elevation = flying ? clamp(.10-pitch,-.70,1.35) : clamp(.22-pitch,-.17,1.23);
     pivot.set(x, floorY + (flying ? 1.03 : riding ? 1.31 : 1.42), z);
     const length = flying ? 3.6 + Math.min(1.65,speed*.032) :
       riding ? 4.35 + Math.min(0.65, Math.abs(speed) * 0.045) : 3.95;
     const snapped = !Number.isFinite(arm) || oldPivot.distanceToSquared(pivot) > 9;
+    if (!flying && ground) {
+      // Rise quickly to clear a slope; settle back down gently once past it.
+      const wanted = liftOverGround(ground, elevation, length, floorY, yaw);
+      lift = snapped || wanted > lift ? (snapped ? wanted : lift + (wanted-lift)*-Math.expm1(-t*14))
+        : lift + (wanted-lift)*-Math.expm1(-t*2.2);
+      elevation += lift;
+    } else lift = 0;
+    const horizontal = Math.cos(elevation);
+    direction.set(Math.sin(yaw) * horizontal, Math.sin(elevation), Math.cos(yaw) * horizontal);
     if (snapped || oldPivot.distanceToSquared(pivot) > 0.000001 ||
         oldDirection.distanceToSquared(direction) > 0.000001 || Math.abs(length - oldLength) > 0.02 ||
         oldAspect !== camera.aspect || oldFov !== camera.fov) {

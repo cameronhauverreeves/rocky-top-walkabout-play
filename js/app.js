@@ -186,7 +186,7 @@ function centerView() {
 function updateCenter(dt) {
   if (!centering) return;
   const yaw = flying ? flight.state.yaw : traveler.motion.yaw;
-  const pitch = flying ? -.24 + flight.state.pitch*.66 : .06;
+  const pitch = flying ? -.24 + flight.state.pitch*.66 : restPitch;
   const blend = reducedMotion.matches ? 1 : -Math.expm1(-13*dt);
   const turn = angleDifference(player.yaw, yaw), tilt = pitch - player.pitch;
   player.yaw += turn*blend;
@@ -390,6 +390,16 @@ function resetTraveler() {
   centering = null;
 }
 
+// Ground under the camera boom, on Davy's level. A deck or bridge overhead
+// is not ground to climb over; the boom's own collision handles ceilings.
+function cameraGround(x,z,floorY){
+  const y=campus.surfaceHeight(x,z,floorY);
+  if(Number.isFinite(y)&&y<floorY+3)return y;
+  const terrain=campus.groundHeight?.(x,z);
+  return Number.isFinite(terrain)&&terrain<floorY+3?terrain:undefined;
+}
+// The resting follow-camera angle: a little above Davy, looking down the path.
+const restPitch=.06;
 function renderFrame(dt = 0) {
   const ground = flying ? campus.groundHeight(player.x, player.z) : player.floorY;
   if (!Number.isFinite(eyeFloor) || flying || player.fallSpeed != null || Math.abs(ground-eyeFloor)>1.2) eyeFloor=ground;
@@ -413,6 +423,7 @@ function renderFrame(dt = 0) {
   if (active) {
     const clearance = followCamera.update({x:player.x,z:player.z,floorY:flying?flight.state.y:eyeFloor,yaw:player.yaw,
       pitch:player.pitch,riding,flying,dt,speed:flying?flight.state.speed:traveler.motion.speed,
+      ground:cameraGround,
       bank:flying&&!reducedMotion.matches?flight.state.bank:0});
     showTraveler = clearance > .55;
   } else {
@@ -648,6 +659,11 @@ function stickAxis(value) {
 function updatePlayer(dt) {
   orbitHold = Math.max(0, orbitHold - dt);
   updateCenter(dt);
+  // Arrival views can aim up at a building. Without free look, ease back to
+  // the follow angle once Davy is under way so the camera does not stay low.
+  if (!cameraPrefs.freeLook && !flying && !centering &&
+      (traveler.motion.moving || Math.abs(traveler.motion.speed) > .2))
+    player.pitch += (restPitch - player.pitch) * -Math.expm1(-2.4 * dt);
   const up = keys.has('ArrowUp') || keys.has('KeyW');
   const down = keys.has('ArrowDown') || keys.has('KeyS');
   const right = keys.has('ArrowRight') || keys.has('KeyD');
