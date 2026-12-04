@@ -1,4 +1,5 @@
 import {makeBoostSound} from './ride-boost-audio.js';
+import {makeCrashSound} from './crash-audio.js';
 import {recordedRate,soundClips} from './campus-audio-clips.js';
 import {hperLocal,hperPoint} from './hper.js';
 import {racketContacts} from './hper-rallies.js';
@@ -42,7 +43,7 @@ export function createCampusAudio({quarry=false}={}) {
   let nextMix=0,nextVoice=0,nextBird=0,nextBell=0,nextBeat=0,beat=0,oldGameTime;
   let bandLevel=0,portalLevel=0,inGym=false,bridgeEcho=0;
   let nextPose=0,landmarkCue=null,shortCue=null,cueText='';
-  const layers=new Map(),shots=new Set(),boostSounds=new Map();
+  const layers=new Map(),shots=new Set(),boostSounds=new Map(),crashSounds=new Map();
   const silent=()=>muted||paused||!playing||pageGone||globalThis.document?.hidden;
   const panNode=()=>context.createStereoPanner?.()??context.createGain();
   function approach(param,value,time=.08) {
@@ -389,6 +390,26 @@ export function createCampusAudio({quarry=false}={}) {
     source.onended=()=>{shots.delete(source);source.disconnect();level.disconnect();};
     source.start();
   }
+  // Collision one-shots, placed at the point of contact.
+  function crash(kind,point,gain=.3,{rate=1,delay=0}={}){
+    if(!activated||silent()||!volume||context?.state!=='running')return;
+    if(!crashSounds.has(kind)){
+      const samples=makeCrashSound(22050,kind);
+      const buffer=context.createBuffer(1,samples.length,22050);
+      buffer.getChannelData(0).set(samples);
+      crashSounds.set(kind,buffer);
+    }
+    const source=context.createBufferSource(),level=context.createGain();
+    source.buffer=crashSounds.get(kind);
+    source.playbackRate.value=rate*(.93+.14*Math.random());
+    level.gain.value=gain;
+    const stereo=point?emitter({x:point.x,y:(point.y??0)+.9,z:point.z}):null;
+    source.connect(level);
+    if(stereo){level.connect(stereo);stereo.connect(master);}else level.connect(master);
+    shots.add(source);
+    source.onended=()=>{shots.delete(source);source.disconnect();level.disconnect();stereo?.disconnect();};
+    source.start(context.currentTime+delay);
+  }
   function streetSound(source,kind,viewer){
     if(!bank||silent()||context.state!=='running'||viewer.travelMode==='fly')return;
     const gain=falloff(Math.hypot(source.x-viewer.x,source.z-viewer.z,source.y-viewer.y),2,14)*.036;
@@ -397,5 +418,5 @@ export function createCampusAudio({quarry=false}={}) {
     one('joint',gain,point,now,kind==='bus'?.62:1.32,master,0,kind==='bus'?'Bus doors':'Facilities cart ladder');
     one('joint',gain*.53,point,now+(kind==='bus'?.19:.085),kind==='bus'?.78:1.08);
   }
-  return {unlock,setPaused,setMuted,setVolume,update,rideBoost,streetSound,cue:()=>silent()||!volume?'':cueText};
+  return {unlock,setPaused,setMuted,setVolume,update,rideBoost,crash,streetSound,cue:()=>silent()||!volume?'':cueText};
 }

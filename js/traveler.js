@@ -48,8 +48,17 @@ export function createTraveler(T, scene, campus, groundContactY) {
     dt:0, time:0, yaw:0, speed:0, steering:0, travel:0, phase:0, cadence:0,
     slope:0, bank:0, moving:false, riding:false, scooting:false, driveLoad:0,
   };
-  let lean = 0, airborne = false, impact=null;
+  let lean = 0, airborne = false, impact=null, tumble=null;
+  // What the effects layer needs: landing dust, springs and stars over Davy.
+  const events=[];
+  const daze={kind:'davy',down:false,dazed:0,head:{x:0,y:0,z:0}};
   function clearImpact(){
+    if(tumble){
+      tumble.vehicle.position.set(0,0,0);tumble.vehicle.rotation.set(0,0,0);
+      tumble=null;daze.down=false;daze.dazed=0;
+      person.group.position.set(0,0,0);person.group.rotation.set(0,0,0);
+      person.cap.position.set(0,0,0);person.cap.rotation.set(0,0,0);
+    }
     if(!impact)return;
     impact.vehicle.position.set(0,0,0);impact.vehicle.rotation.set(0,0,0);
     impact=null;
@@ -58,34 +67,187 @@ export function createTraveler(T, scene, campus, groundContactY) {
   }
   const windshield=new T.Vector3(),capRotation=new T.Quaternion(),windowTilt=new T.Quaternion();
   const carAngles=new T.Euler(0,0,0,'YXZ');
-  function stumble(contact,player,speed,reducedMotion){
+  const hipWorld=new T.Vector3(),hipLocal=new T.Vector3(),hatAt=new T.Vector3(),turnAxis=new T.Vector3(),turn=new T.Quaternion();
+  const ease=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+  const easeOut=t=>1-Math.pow(1-clamp(t,0,1),2);
+
+  // A stunt for Davy himself: thrown along (dx,dz), turned through `spin`
+  // radians about his hips, dazed on the ground, then back up. While riding,
+  // the vehicle slides and tips separately and Davy springs back onto it.
+  function planTumble(player,{dx,dz,distance,slide,air,apex,spin,lie,riding,probe,strength}){
+    const origin={x:player.x,y:root.position.y,z:player.z};
+    const land=probe?.floor?.(origin.x+dx*distance,origin.z+dz*distance);
+    const landY=Number.isFinite(land)&&Math.abs(land-origin.y)<1.4?land:origin.y;
+    const hatX=origin.x+dx*(distance+.9),hatZ=origin.z+dz*(distance+.9);
+    const hatFloor=probe?.floor?.(hatX,hatZ);
+    person.cap.getWorldPosition(hatAt);
+    const recover=riding?.55:.6;
+    tumble={age:0,dx,dz,origin,distance,slide,air,apex,spin,lie,riding,strength,landY,
+      hat:{x:hatAt.x,y:hatAt.y,z:hatAt.z,lx:hatX,lz:hatZ,ly:(Number.isFinite(hatFloor)&&Math.abs(hatFloor-landY)<1.4?hatFloor:landY)+.06},
+      vehicle:motion.scooting?scooter.group:bicycle.group,vehicleSpin:(Math.random()<.5?-1:1)*(.5+.6*strength),
+      tip:(Math.random()<.5?-1:1),hip:riding?1.0:.95,
+      settle:air+.38,getUp:air+.38+lie,recover,duration:air+.38+lie+recover+.08,drifted:0,landed:false,sprung:false};
+  }
+  function clearAhead(probe,dx,dz,want){
+    return probe?.clear ? probe.clear(dx,dz,want) : want;
+  }
+  function stumble(contact,player,speed,reducedMotion,probe){
     bikePhysics.stop();
     scooterPhysics.stop();
     motion.speed=motion.bank=motion.driveLoad=0;
     const {side,target}=contact;
-    const hood=target.kind==='car'&&speed>2.2;
+    const riding=motion.riding||motion.scooting;
+    const fx=-Math.sin(motion.yaw),fz=-Math.cos(motion.yaw);
+    if(!reducedMotion){
+      clearImpact();
+      if(riding&&target.kind!=='car'&&speed>=4.5){
+        // Over the handlebars: a faceplant, or a full flip onto his back.
+        const strength=clamp((speed-4.5)/10,0,1);
+        const room=clearAhead(probe,fx,fz,2.2+3.4*strength)-.45;
+        if(room>=1){
+          const distance=Math.min(1.7+3.4*strength,room);
+          planTumble(player,{dx:fx,dz:fz,distance,slide:Math.min(.45+1.5*strength,distance*.55),
+            air:.40+.26*strength,apex:.75+1.05*strength,spin:speed>=8?Math.PI*1.5:Math.PI*.5,lie:.9+.3*strength,
+            riding:true,probe,strength});
+          return 'wipeout';
+        }
+      }
+      if(!riding&&target.kind==='car'&&speed>=3.5){
+        // Running into a car door: bounce off and land on the seat of the pants.
+        const room=clearAhead(probe,-fx,-fz,1.3)-.25;
+        planTumble(player,{dx:-fx,dz:-fz,distance:Math.max(0,Math.min(.85,room)),slide:0,air:.30,apex:.30,
+          spin:Math.PI*.5,lie:.75,riding:false,probe,strength:.45});
+        return 'pratfall';
+      }
+    }
+    const hood=target.kind==='car'&&speed>2.2&&riding;
     const forward=(player.x-target.x)*Math.sin(target.yaw??0)+(player.z-target.z)*Math.cos(target.yaw??0);
+    clearImpact();
     impact={age:0,side,hood,target,vehicle:motion.scooting?scooter.group:bicycle.group,windshield:hood&&forward>-.15,reducedMotion,
-      duration:reducedMotion ? .36 : hood ? 1.28 : .78};
+      duration:reducedMotion ? .36 : hood ? 1.28 : riding ? .78 : .55,light:!riding};
+    return hood?'hood':'stumble';
+  }
+  // A passing rider knocks Davy off his feet in the direction they were going.
+  function knockdown(player,dx,dz,speed,reducedMotion,probe){
+    motion.speed=0;
+    if(reducedMotion){
+      clearImpact();
+      impact={age:0,side:1,hood:false,target:{x:player.x-dx,z:player.z-dz},vehicle:bicycle.group,reducedMotion,duration:.36,light:true};
+      return;
+    }
+    const length=Math.hypot(dx,dz)||1;dx/=length;dz/=length;
+    const strength=clamp((speed-2)/8,0,1);
+    const room=clearAhead(probe,dx,dz,1.2+1.6*strength+.3)-.3;
+    clearImpact();
+    planTumble(player,{dx,dz,distance:Math.max(0,Math.min(1.2+1.6*strength,room)),slide:0,air:.34+.12*strength,
+      apex:.35+.45*strength,spin:Math.PI*.5,lie:.85+.25*strength,riding:false,probe,strength});
+  }
+  // World displacement the player should make this frame (vehicle slide or knock-back).
+  function drift(){
+    if(!tumble)return null;
+    const t=tumble,want=t.riding?t.slide*easeOut(t.age/.7):t.distance*hipTravel(t,t.age);
+    const step=want-t.drifted;t.drifted=want;
+    return {x:t.dx*step,z:t.dz*step};
+  }
+  function hipTravel(t,age){
+    if(age<t.air)return .8*age/t.air;
+    return .8+.2*easeOut((age-t.air)/.38);
+  }
+  function animateTumble(dt){
+    const t=tumble;
+    t.age+=dt;
+    if(t.age>=t.duration){clearImpact();return;}
+    const age=t.age;
+    // The hips: thrown, sliding, lying, then back up (or back onto the ride).
+    let travel=t.distance*hipTravel(t,age),height,theta;
+    const hip=t.hip,lyingY=t.landY+.2,startY=t.origin.y+hip;
+    if(age<t.air){
+      const p=age/t.air;
+      height=startY+(lyingY-startY)*p+4*t.apex*p*(1-p);
+      theta=t.spin*Math.pow(p,.8);
+    }else if(age<t.getUp){
+      const bounce=Math.max(0,Math.sin(Math.PI*(age-t.air)/.22))*(age-t.air<.22?.12:0);
+      height=lyingY+bounce;theta=t.spin;
+    }else{
+      const p=clamp((age-t.getUp)/t.recover,0,1),e=ease(p);
+      const finalSpin=t.spin>Math.PI?2*Math.PI:0;
+      theta=t.spin+(finalSpin-t.spin)*e;
+      if(t.riding){
+        // Spring back over to the bike, which is righted at the same moment.
+        travel=(t.distance-t.slide)*(1-e)+t.slide;
+        height=lyingY+(root.position.y+hip-lyingY)*e+.9*Math.sin(Math.PI*p);
+      }else height=lyingY+(t.landY+hip-lyingY)*e+.18*Math.sin(Math.PI*p);
+    }
+    daze.down=age>=t.air&&age<t.getUp+.1;
+    daze.dazed=age<t.air+.25||age>=t.getUp?0:Math.min(1,(age-t.air-.25)*3,(t.getUp-age)*4);
+    if(!t.landed&&age>=t.air){
+      t.landed=true;
+      events.push({type:'land',x:t.origin.x+t.dx*travel,y:t.landY,z:t.origin.z+t.dz*travel,dx:t.dx,dz:t.dz,strength:.4+.6*t.strength});
+    }
+    if(!t.sprung&&age>=t.getUp){
+      t.sprung=true;
+      events.push({type:'spring',x:root.position.x,y:root.position.y,z:root.position.z});
+    }
+    rig.rotation.x=rig.rotation.z=0;
+    root.updateMatrixWorld(true);
+    if(t.riding){
+      hipWorld.set(t.origin.x+t.dx*travel,height,t.origin.z+t.dz*travel);
+      rig.worldToLocal(hipLocal.copy(hipWorld));
+    }else{
+      // On foot the player itself was pushed; keep the hips over the feet.
+      hipWorld.set(root.position.x,height,root.position.z);
+      hipLocal.set(0,height-root.position.y,0);
+    }
+    const sin=Math.sin(motion.yaw),cos=Math.cos(motion.yaw);
+    const lx=t.dx*cos-t.dz*sin,lz=t.dx*sin+t.dz*cos;
+    turnAxis.set(lz,0,-lx);
+    turn.setFromAxisAngle(turnAxis,theta);
+    person.group.quaternion.copy(turn);
+    const c=Math.cos(theta),s=Math.sin(theta);
+    person.group.position.set(hipLocal.x-hip*s*lx,hipLocal.y-hip*c,hipLocal.z-hip*s*lz);
+    const flail=age<t.getUp?1-.6*clamp((age-t.air)/.4,0,1):.4*(1-clamp((age-t.getUp)/t.recover,0,1));
+    person.flail(flail,t.tip,age*1.7);
+    daze.head.x=hipWorld.x+t.dx*.78*s;daze.head.y=hipWorld.y+.78*c+.18;daze.head.z=hipWorld.z+t.dz*.78*s;
+    // The ride goes down on its side and skids, then is hauled upright.
+    if(t.riding){
+      const down=ease(age/.24)*(1-ease((age-t.getUp)/(t.recover*.8)));
+      t.vehicle.rotation.order='YXZ';
+      t.vehicle.rotation.set(0,t.vehicleSpin*easeOut(age/.7)*(1-ease((age-t.getUp)/t.recover)),t.tip*1.38*down);
+      t.vehicle.position.set(-t.tip*.28*down,.06*down,0);
+      if(age>=.22&&age-dt<.22)events.push({type:'skid',x:root.position.x,y:root.position.y,z:root.position.z,dx:t.dx,dz:t.dz});
+    }
+    // The coonskin cap sails off on its own arc and comes back with him.
+    const h=t.hat,hatAir=t.air+.18;
+    if(age<hatAir){
+      const p=age/hatAir;
+      hatAt.set(h.x+(h.lx-h.x)*p,h.y+(h.ly-h.y)*p+4*(1.1+t.apex*.6)*p*(1-p),h.z+(h.lz-h.z)*p);
+    }else hatAt.set(h.lx,h.ly,h.lz);
+    const back=ease((age-t.getUp-t.recover*.25)/(t.recover*.6));
+    person.group.updateMatrixWorld(true);
+    person.cap.parent.worldToLocal(hatAt);
+    person.cap.position.copy(hatAt).multiplyScalar(1-back);
+    const twirl=age<hatAir?age*13:hatAir*13;
+    person.cap.rotation.set(Math.sin(twirl)*.8*(1-back),twirl*(1-back),.6*(1-back));
   }
   function animateImpact(dt,player){
+    if(tumble){animateTumble(dt);return;}
     if(!impact)return;
     impact.age+=dt;
     const t=impact.age/impact.duration;
     if(t>=1){clearImpact();return;}
     const {side,hood,target,reducedMotion}=impact;
     const beat=Math.sin(Math.PI*t),spread=Math.min(1,beat*1.8);
-    person.flail(reducedMotion?.22*beat:spread,side,t);
+    person.flail(reducedMotion?.22*beat:spread*(impact.light?.7:1),side,t);
     if(reducedMotion)return;
-    const tumble=hood?Math.min(1,beat*1.5):beat;
+    const tumbleAmount=hood?Math.min(1,beat*1.5):beat*(impact.light?.6:1);
     // Reach toward the actual point of contact, including a broadside collision.
     const dx=target.x-player.x,dz=target.z-player.z,d=Math.max(1,Math.hypot(dx,dz));
     const localX=(dx*facingZ-dz*facingX)/d,localZ=(dx*facingX+dz*facingZ)/d;
-    person.group.position.set(hood?localX*.60*tumble:-side*.22*beat,
-      hood?.92*tumble+.15*Math.sin(Math.PI*Math.min(1,t*2)):.23*beat,
-      hood?localZ*.60*tumble:.18*beat);
-    person.group.rotation.set(hood?localZ*1.16*tumble:-.26*beat,side*.25*beat,
-      hood?-localX*1.16*tumble:side*.53*Math.sin(2*Math.PI*t)*beat);
+    person.group.position.set(hood?localX*.60*tumbleAmount:-side*.22*tumbleAmount,
+      hood?.92*tumbleAmount+.15*Math.sin(Math.PI*Math.min(1,t*2)):.23*tumbleAmount,
+      hood?localZ*.60*tumbleAmount:.18*tumbleAmount);
+    person.group.rotation.set(hood?localZ*1.16*tumbleAmount:-.26*tumbleAmount,side*.25*tumbleAmount,
+      hood?-localX*1.16*tumbleAmount:side*.53*Math.sin(2*Math.PI*t)*tumbleAmount);
     const hat=Math.sin(Math.PI*Math.max(0,(t-.08)/.92));
     person.cap.position.set(side*.23*hat,.62*hat,(hood?-.36:.10)*hat);
     person.cap.rotation.set(0,0,side*.85*hat);
@@ -101,6 +263,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
       windowTilt.setFromEuler(carAngles.set(.63,target.yaw,side*.24,'YXZ'));
       person.cap.quaternion.slerp(capRotation.multiply(windowTilt),settle);
     }
+    if(impact.light)return;
     impact.vehicle.rotation.z=-side*.67*beat;
     impact.vehicle.position.x=-side*.32*beat;
   }
@@ -237,6 +400,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
   }
   function renderFlight(player, flight, visible, dt) {
     if (!airborne) {
+      clearImpact();
       showWake(0,0,false,false);
       // Pitch and bank around Davy's hips. Keep the same root datum used at takeoff.
       person.group.position.y = -.96;
@@ -255,5 +419,5 @@ export function createTraveler(T, scene, campus, groundContactY) {
       trails.update(flight,dt);
     } else trails.clear();
   }
-  return {motion, reset, stop, walk, boost, stumble, get recovering(){return impact && impact.age < impact.duration*.50;}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
+  return {motion, reset, stop, walk, boost, stumble, knockdown, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
 }

@@ -1,6 +1,6 @@
 // Sweep relative to the other traveler so two moving objects cannot skip past one
 // another between frames. A vehicle's narrow side stays narrow even on a diagonal.
-function intersection(ax,az,bx,bz,target,margin) {
+export function intersection(ax,az,bx,bz,target,margin) {
   const dx=bx-ax,dz=bz-az;
   if (target.kind==='person') {
     const radius=target.radius+margin;
@@ -30,7 +30,7 @@ export function createScooterEncounters() {
   let dodged=new WeakSet();
   let cooldown=0;
   function reset(){ignored.clear();dodged=new WeakSet();cooldown=0;}
-  function update(dt,from,to,heading,groups,{reducedMotion=false}={}){
+  function update(dt,from,to,heading,groups,{reducedMotion=false,hold=.85,reach=1.35}={}){
     cooldown=Math.max(0,cooldown-dt);
     for(const [target,time] of ignored){
       if(time>dt)ignored.set(target,time-dt);
@@ -49,7 +49,7 @@ export function createScooterEncounters() {
       if(relativeSpeed<1.1)continue;
       const t=intersection(ax,az,bx,bz,target,.31);
       const y=from.y+(to.y-from.y)*(Number.isFinite(t)?t:1);
-      if(y>target.y+(target.kind==='bus'?2.8:1.35)||y+1.45<target.y)continue;
+      if(y>target.y+(target.kind==='bus'?2.8:reach)||y+1.45<target.y)continue;
       if(t<first){first=t;victim=target;}
       else if(!victim&&target.kind==='person'&&relativeSpeed>2.5&&ax*(bx-ax)+az*(bz-az)<0&&intersection(ax,az,bx,bz,target,.98)<Infinity)dodge=target;
     }
@@ -60,7 +60,7 @@ export function createScooterEncounters() {
       if(!dodged.has(target)){target.react?.('dodge',side,{reducedMotion});dodged.add(target);}
       return;
     }
-    ignored.set(target,1.6);cooldown=.85;
+    ignored.set(target,1.6);cooldown=hold;
     const dx=to.x-from.x-(target.x-(target.prevX??target.x)),dz=to.z-from.z-(target.z-(target.prevZ??target.z));
     const travel=Math.hypot(dx,dz),speed=travel/dt;
     target.react?.('hit',side,{dx:dx/travel,dz:dz/travel,speed,reducedMotion});

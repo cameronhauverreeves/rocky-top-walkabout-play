@@ -22,6 +22,7 @@ import { guides as campusGuides } from './guide.js';
 import { drawMap, mapPoint } from './campus-map.js';
 import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
+import {createCrashFx} from './crash-fx.js';
 import {challenges,createChallenges,flightChallengeGoal} from './campus-challenges.js';
 import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
 import {createChallengeMarker} from './challenge-marker.js';
@@ -87,7 +88,7 @@ audio.setVolume(volume);
 const progressKey = atQuarry ? 'rocky-top-walkabout:quarry:visited:v1' : 'rocky-top-walkabout:visited:v1';
 let district, guides = campusGuides, visited = new Set();
 let renderer, camera, scene, campus, updateWalkers;
-let traveler, followCamera, flight, traffic, rideBoosts, sharedRides, studentRiders;
+let traveler, followCamera, flight, traffic, rideBoosts, sharedRides, studentRiders, fx;
 const encounters=createScooterEncounters();
 let challengeStorage;
 try { challengeStorage = window.localStorage; } catch {}
@@ -331,6 +332,7 @@ async function initializeWorld(showStage) {
     }
     await showStage(92, 'Inking the scenery');
     applyPosterInks(THREE, scene);
+    fx = createCrashFx(THREE, scene, camera, {floor:(x,z,y)=>campus.surfaceHeight(x,z,y)});
     resetPosition();
     await showStage(96, 'Drawing the first view');
     resize();
@@ -377,6 +379,7 @@ function resetPosition() {
 
 function resetTraveler() {
   encounters.reset();
+  fx?.clear();
   player.fallSpeed = null;
   walkAirX = walkAirZ = 0;
   traveler.reset(player.yaw);
@@ -419,7 +422,103 @@ function renderFrame(dt = 0) {
   if (flightView) traveler.renderFlight(player,flight.state,showTraveler,dt);
   else traveler.render(player,riding,showTraveler,dt,riding && rideType==='scooter',reducedMotion.matches);
   campus.setDetail?.(player.x,player.z,camera.position.y);
+  if (active) fx?.applyShake();
   renderer.render(scene, camera);
+  fx?.clearShake();
+}
+
+// Probe the ground ahead of a crash so Davy is thrown into open space, not a wall.
+const crashProbe={
+  clear(dx,dz,want){
+    let clear=0;
+    for(let d=.3;d<=want+.001;d+=.3){
+      const x=player.x+dx*d,z=player.z+dz*d,y=campus.surfaceHeight(x,z,player.floorY);
+      if(!campus.canStand(x,z,player.floorY)||!Number.isFinite(y)||Math.abs(y-player.floorY)>1.1||parkedCarBlocks(scene,x,z,player.floorY))break;
+      clear=d;
+    }
+    return clear;
+  },
+  floor(x,z){return followCamera.groundContactY(x,z,campus.surfaceHeight(x,z,player.floorY));},
+};
+const crashLines={
+  wipeout:['Wipeout!','Over the handlebars!','Yard sale!','Stuck the landing. Sort of.'],
+  hood:['Hood ornament!','Bonk! Mind the cars.'],
+  pratfall:['Bonk!','That car came out of nowhere.'],
+  flattened:['Hit and run!','Flattened!','Watch the bike lane!'],
+};
+const crashLine=kind=>{const list=crashLines[kind];return list[Math.floor(Math.random()*list.length)];};
+let strikeCount=0,strikeUntil=0;
+function crashSound(kind,point,gain,options){
+  if(!audioReady||!soundOn)return;
+  const distance=Math.hypot(point.x-player.x,point.z-player.z);
+  const level=gain*Math.max(0,Math.min(1,(45-distance)/35));
+  if(level>.004)audio.crash(kind,point,level,options);
+}
+function playerCollision(hit,now){
+  const target=hit.target,rm=reducedMotion.matches;
+  const mode=flying?'fly':riding?'ride':'walk';
+  const speed=flying?flight.state.speed:Math.abs(traveler.motion.speed);
+  const vehicle=target.kind==='car'||target.kind==='bus'||target.kind==='cart';
+  const length=Math.hypot(target.x-player.x,target.z-player.z)||1;
+  const dx=(target.x-player.x)/length,dz=(target.z-player.z)/length;
+  const point={x:(player.x+target.x)/2,y:flying?target.y:player.floorY,z:(player.z+target.z)/2};
+  // On foot, a student riding into Davy knocks him flat along their line.
+  const riderX=target.x-(target.prevX??target.x),riderZ=target.z-(target.prevZ??target.z),riderMove=Math.hypot(riderX,riderZ);
+  let outcome;
+  if(flying)outcome='flyby';
+  else if(mode==='walk'&&target.kind==='rider'&&riderMove>.005){
+    traveler.knockdown(player,riderX/riderMove,riderZ/riderMove,Math.max(4,speed),rm,crashProbe);
+    outcome='flattened';
+  }else outcome=traveler.stumble(hit,player,speed,rm,crashProbe);
+  const strength=Math.min(1,speed/(flying?24:14));
+  const knocked=!vehicle&&(flying||speed>=2.7||target.kind==='rider');
+  const kind=flying?'flight':vehicle?'car':target.kind==='rider'?'rider':knocked?'person':'bump';
+  fx?.impact(point,{strength:Math.max(strength,knocked?.35:.2),kind,dx,dz,reducedMotion:rm,
+    carry:knocked?target.carry:null,sparks:mode==='ride'||target.kind==='rider'||(vehicle&&speed>3)});
+  if(knocked)fx?.daze(target);
+  crashSound(knocked||vehicle?'thud':'crack',point,knocked?.42:.25);
+  if(mode==='ride'||target.kind==='rider')crashSound('clatter',point,.3);
+  if(vehicle&&target.kind!=='cart'&&speed>1.5)crashSound('horn',target,.22,{delay:.28});
+  if(flying)crashSound('whoosh',point,.35);
+  if(mode==='ride')get(rideType+'-pace').textContent='0';
+  if(flying&&knocked){
+    strikeCount=now<strikeUntil?strikeCount+1:1;strikeUntil=now+2500;
+    announce(strikeCount>=3?'Strike! '+strikeCount+' down':strikeCount===2?'Double!':'Bowled over!');
+  }else if(outcome==='wipeout'||outcome==='hood'||outcome==='pratfall'||outcome==='flattened')announce(crashLine(outcome));
+}
+// A student on a bike or scooter ran into Davy or someone else.
+function riderCollision(event,now){
+  const rm=reducedMotion.matches,point={x:event.x,y:event.y,z:event.z};
+  fx?.impact(point,{strength:.55+event.speed/30,kind:'rider',dx:event.dx,dz:event.dz,reducedMotion:rm,
+    carry:event.target?.carry??'papers',sparks:true});
+  fx?.daze(event.rider);
+  crashSound('thud',point,.4);crashSound('clatter',point,.3);
+  if(event.type==='viewer'){
+    if(flying||riding||player.fallSpeed!=null)return;
+    traveler.knockdown(player,event.dx,event.dz,event.speed,rm,crashProbe);
+    announce(crashLine('flattened'));
+  }else if(event.target)fx?.daze(event.target);
+}
+// Davy's own stunt beats: landing dust, a skidding ride, springing back up.
+function crashEvent(event){
+  if(event.type==='land'){
+    fx?.dust(event,event.strength,event.dx,event.dz);
+    fx?.kick(.25*event.strength);
+    fx?.daze(traveler.daze);
+    crashSound('thud',event,.45*event.strength+.1);
+  }else if(event.type==='skid'){
+    fx?.dust(event,.4,event.dx,event.dz);
+  }else if(event.type==='spring'){
+    crashSound('boing',event,.3);
+  }
+}
+// Move the player with a sliding ride or a knock-back, without entering walls.
+function applyCrashDrift(){
+  const step=traveler.drift();
+  if(!step||(!step.x&&!step.z))return;
+  const x=player.x+step.x,z=player.z+step.z,y=campus.surfaceHeight(x,z,player.floorY);
+  if(!campus.canStand(x,z,player.floorY)||!Number.isFinite(y)||Math.abs(y-player.floorY)>.36||parkedCarBlocks(scene,x,z,player.floorY))return;
+  player.x=x;player.z=z;player.floorY=y;
 }
 
 let lastBackdropFrame=0;
@@ -429,12 +528,14 @@ let campusTime = 0, crowdX = -Infinity, crowdZ = -Infinity;
 function trafficSound(source,kind){audio.streetSound(source,kind,activityViewer);}
 function frame(now) {
   if (!renderer) return;
-  const dt = Math.min((now - (lastFrame || now)) / 1000, 0.1);
+  const realDt = Math.min((now - (lastFrame || now)) / 1000, 0.1);
   lastFrame = now;
+  // A hit briefly freezes the world so the impact reads, then play resumes.
+  const dt = fx ? fx.scaleTime(realDt) : realDt;
   const unobstructed=document.visibilityState==='visible'&&!document.querySelector('dialog[open]');
   if (unobstructed&&(active||now-lastBackdropFrame>=100)) {
     const oldX = player.x, oldZ = player.z, oldY = player.altitude;
-    const before={x:oldX,y:player.floorY,z:oldZ};
+    const before={x:oldX,y:flying?flight.state.y:player.floorY,z:oldZ};
     if (delivery) animateDelivery(dt);
     if(active && !delivery?.animating && !(flying && flightPaused))updatePlayer(dt);
     else lastBackdropFrame=now;
@@ -448,26 +549,30 @@ function frame(now) {
     Object.assign(activityViewer,{x:player.x,z:player.z,y:flying?flight.state.y:player.floorY,
       floorY:flying?flight.state.y:player.floorY,heading:traveler.motion.yaw,yaw:player.yaw,
       speed:flying?flight.state.speed:traveler.motion.speed,travelMode:flying?'fly':riding?rideType:'walk'});
-    studentRiders?.update(active ? dt : 0,activityViewer);
+    activityViewer.stunned=traveler.recovering;
     if (!reducedMotion.matches || Math.hypot(player.x-crowdX, player.z-crowdZ) > 12) {
       updateWalkers?.(campusTime, activityViewer);
       crowdX = player.x; crowdZ = player.z;
     }
     const people=updateWalkers?.targets()??[];
+    const riderEvents=studentRiders?.update(active ? dt : 0,activityViewer,{people,reducedMotion:reducedMotion.matches});
+    if(active&&riderEvents?.length)for(const event of riderEvents)riderCollision(event,now);
     traffic?.update(active&&!reducedMotion.matches?dt:0,activityViewer,people,trafficSound);
-    if(active&&riding&&!flying){
-      const hit=encounters.update(dt,before,activityViewer,traveler.motion.yaw,
-        [people,traffic?.targets(),nearbyParkedCars(scene,player.x,player.z)],{reducedMotion:reducedMotion.matches});
+    if(active&&!delivery?.animating&&!traveler.recovering&&(flying||player.fallSpeed==null)){
+      const groups=flying?[people,studentRiders?.targets()]
+        :[people,studentRiders?.targets(),traffic?.targets(),riding?nearbyParkedCars(scene,player.x,player.z):null];
+      const hit=encounters.update(dt,before,activityViewer,flying?flight.state.yaw:traveler.motion.yaw,groups,
+        {reducedMotion:reducedMotion.matches,hold:flying?0:.85,reach:flying?2.9:1.35});
       if(hit){
-        const speed=Math.abs(traveler.motion.speed);
-        if(hit.fraction<1&&player.fallSpeed==null){
+        if(!flying&&hit.fraction<1&&player.fallSpeed==null){
           const x=oldX+(player.x-oldX)*hit.fraction,z=oldZ+(player.z-oldZ)*hit.fraction;
           if(campus.canStand(x,z,player.floorY)){player.x=x;player.z=z;player.floorY=campus.surfaceHeight(x,z,player.floorY);}
         }
-        traveler.stumble(hit,player,speed,reducedMotion.matches);
-        get(rideType+'-pace').textContent='0';
+        playerCollision(hit,now);
       }
     }
+    if(active)for(const event of traveler.events.splice(0))crashEvent(event);
+    fx?.update(realDt);
     if (challengeRunning) updateChallenge(now);
     if (delivery) challengeMarker.updateHandoff(delivery.time);
     renderFrame(dt);
@@ -568,6 +673,7 @@ function updatePlayer(dt) {
     const ride = rideType==='scooter' ? traveler.scoot : traveler.ride;
     const oldX=player.x, oldZ=player.z;
     const turn = ride(player,dt,throttle,steer,run,brake);
+    if (traveler.recovering) applyCrashDrift();
     if(rideBoosts && !brake && throttle>=0 && traveler.motion.speed>1 && player.fallSpeed==null){
       const pad=rideBoosts.crossing(oldX,oldZ,player.x,player.z,player.floorY);
       if(pad){
@@ -585,6 +691,11 @@ function updatePlayer(dt) {
     const mph = String(Math.round(Math.abs(traveler.motion.speed)*2.23694));
     const pace = get(rideType+'-pace');
     if (pace.textContent !== mph) pace.textContent = mph;
+    return;
+  }
+  if (traveler.recovering && player.fallSpeed == null) {
+    applyCrashDrift();
+    traveler.walk(0,0,dt);
     return;
   }
   const turn = -steer * dt * 1.85;

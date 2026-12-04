@@ -6,7 +6,7 @@
 import { landcover, ways } from './geography.js';
 import { along, makePath, inRing, nearestOnSegment } from './campus-surfaces.js';
 import { radioSpeaker } from './tailgate-radio.js';
-import { planFall, fallPose } from './pedestrian-fall.js';
+import { planFall, fallPose, fallHead } from './pedestrian-fall.js';
 
 const waterLevel=6.82, deckLevel=7.48;
 const TAU=Math.PI*2;
@@ -435,13 +435,13 @@ export function addNeylandSurroundings(THREE,scene,batch,sticks,height,network){
     const tilt=new THREE.Object3D(),origin=new THREE.Matrix4().makeTranslation(-x,-h,-z),matrix=new THREE.Matrix4();
     const axis=new THREE.Vector3(),twist=new THREE.Quaternion();
     const ground=(px,pz)=>yAt(px,pz,.25);
-    const target={kind:'person',x,y:h,z,radius:.32,
+    const target={kind:'person',x,y:h,z,radius:.32,carry:index%3?'papers':'pompom',head:{x,y:h,z},dazed:0,
       react(type,direction,impact){
         if(impact?.reducedMotion||fall||type==='dodge'&&elapsed<.72)return;
         elapsed=0;side=direction;
         if(type==='hit'&&(impact?.speed??8)>=2.7){
           fall=planFall(x,h,z,angle,side,impact,(index+visits++)%3,ground);
-          axis.set(fall.dz,0,-fall.dx);target.down=true;
+          axis.set(fall.dz,0,-fall.dx);target.down=true;target.fall=fall;
         }
       },
       animate(dt){
@@ -451,7 +451,8 @@ export function addNeylandSurroundings(THREE,scene,batch,sticks,height,network){
         if(fall){
           const pose=fallPose(fall,elapsed),weight=1-pose.release;
           tilt.position.set(x+(pose.x-x)*weight,h+(pose.y-h)*weight,z+(pose.z-z)*weight);
-          tilt.quaternion.setFromAxisAngle(axis,pose.tilt).multiply(twist.setFromAxisAngle(up,(pose.yaw-angle)*weight));
+          tilt.quaternion.setFromAxisAngle(axis,pose.tilt).multiply(twist.setFromAxisAngle(up,Math.atan2(Math.sin(pose.yaw-angle),Math.cos(pose.yaw-angle))*weight));
+          target.dazed=pose.dazed;if(pose.dazed)fallHead(fall,pose,target.head);
         }else{
           const arc=Math.sin(Math.PI*Math.min(1,elapsed/.72));
           tilt.position.set(x,h+arc*.12,z);
@@ -465,7 +466,7 @@ export function addNeylandSurroundings(THREE,scene,batch,sticks,height,network){
           set.mesh.setMatrixAt(index,done?m:matrix.multiplyMatrices(tilt.matrix,origin).multiply(m));
           set.mesh.instanceMatrix.needsUpdate=true;
         }
-        if(done){elapsed=Infinity;fall=null;target.down=false;target.prevX=x;target.prevZ=z;}
+        if(done){elapsed=Infinity;fall=null;target.down=false;target.fall=null;target.dazed=0;target.prevX=x;target.prevZ=z;}
       }};
     tailgateTargets.push(target);
     const at=frame(x,z,h,angle),skin=['#97694d','#ce9a76','#875c45','#daa982','#bb835e'][index%5],slacks=['#595c60','#525e64','#b3a189','#666a6d'][index%4];

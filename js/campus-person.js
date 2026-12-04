@@ -1,6 +1,6 @@
 import { makeCampusCycle } from './campus-cyclist.js';
 import { Quaternion, Vector3 } from './three.module.min.js';
-import { planFall, fallPose } from './pedestrian-fall.js';
+import { planFall, fallPose, fallHead } from './pedestrian-fall.js';
 
 export function createCampusWalkerFactory(T){
   const fabric=new T.MeshLambertMaterial({vertexColors:true,flatShading:true});
@@ -134,20 +134,53 @@ export function createCampusWalkerFactory(T){
   };
 }
 
+// Pose a person's body and limbs from a planned fall. The routine pose already
+// on the figure is the target the person shuffles back to once released.
+const tilt=new Quaternion(),base=new Quaternion(),axis=new Vector3(),up=new Vector3(0,1,0);
+export function poseFallen(rig,fall,t,side){
+  const {figure,limbs,drink}=rig;
+  const pose=fallPose(fall,t),weight=1-pose.release;
+  const normalYaw=figure.rotation.y;
+  const shuffle=Math.sin(pose.release*Math.PI*4)*Math.sin(pose.release*Math.PI);
+  figure.position.set(pose.x*weight+figure.position.x*pose.release,
+    pose.y*weight+figure.position.y*pose.release+.036*Math.abs(shuffle),pose.z*weight+figure.position.z*pose.release);
+  axis.set(fall.dz,0,-fall.dx);
+  const yaw=pose.yaw+Math.atan2(Math.sin(normalYaw-pose.yaw),Math.cos(normalYaw-pose.yaw))*pose.release;
+  base.setFromAxisAngle(up,yaw);
+  figure.quaternion.copy(tilt.setFromAxisAngle(axis,pose.tilt)).multiply(base);
+  const fist=side>0?1:-1;
+  for(const {arm,leg,knee,side:s} of limbs){
+    const big=s===side,beat=Math.sin(t*14+fall.variant+s);
+    arm.rotation.x=arm.rotation.x*pose.release+weight*(-.14-1.72*pose.flail-.57*pose.down+.14*pose.brace);
+    arm.rotation.z=arm.rotation.z*pose.release+s*weight*(.12+pose.flail*(big?1.52:1.09)+pose.down*.63+.25*beat*pose.flail);
+    if(s===fist&&pose.shake){
+      // Raise one fist toward whoever did this and shake it.
+      arm.rotation.x+=weight*pose.shake*(-2.55+.32*Math.sin(t*23));
+      arm.rotation.z+=s*weight*pose.shake*(-.05+.10*Math.sin(t*23+1.3));
+    }
+    leg.rotation.x=leg.rotation.x*pose.release+weight*(-pose.kick*(big?1.25:.55)-pose.brace*.77+.30*beat*pose.kick)+s*.50*shuffle;
+    leg.rotation.z=s*weight*(.27*pose.kick+.14*pose.down);
+    knee.rotation.x=weight*(pose.shock*.56+pose.kick*(big?1.42:.96)+pose.brace*1.37)+.42*Math.max(0,-s*shuffle);
+  }
+  // The coffee goes flying with the person; a fresh cup is back in hand after.
+  if(drink)drink.visible=pose.release>.95;
+  return pose;
+}
+
 // Animate on top of the current routine. Bus passengers and tour groups can
 // rejoin a shared schedule while independent walkers pause their own route.
 export function attachReaction(rig,index,floor,canStand){
   const {figure,limbs,drink}=rig;
-  const tilt=new Quaternion(),base=new Quaternion(),axis=new Vector3(),up=new Vector3(0,1,0);
   let start=-Infinity,time=0,side=1,fall=null,count=0,paused=0,clockStart=-Infinity,clockHold=0;
-  const target={kind:'person',x:0,y:0,z:0,radius:.33,react(type,direction,impact){
+  const head={x:0,y:0,z:0};
+  const target={kind:'person',x:0,y:0,z:0,radius:.33,carry:drink?'coffee':'papers',head,dazed:0,react(type,direction,impact){
     if(impact?.reducedMotion||fall||type==='dodge'&&time-start<.72)return;
     start=time;side=direction<0?-1:1;
     if(type==='hit'&&(impact?.speed??8)>=2.7){
       fall=planFall(target.x,target.y,target.z,figure.rotation.y,side,impact,(index+count++)%3,floor,canStand);
-      target.down=true;
+      target.down=true;target.fall=fall;
       paused+=Math.min(clockHold,Math.max(0,start-clockStart));
-      clockStart=start;clockHold=fall.rise+.57;
+      clockStart=start;clockHold=fall.resume;
     }
   }};
   return {target,activityTime(now){return now-paused-Math.min(clockHold,Math.max(0,now-clockStart));},update(now){
@@ -155,28 +188,15 @@ export function attachReaction(rig,index,floor,canStand){
     time=now;
     const t=now-start;
     if(fall&&t>=fall.duration){
-      fall=null;target.down=false;
+      fall=null;target.down=false;target.fall=null;target.dazed=0;
       for(const {knee} of limbs)knee.rotation.x=0;
+      if(drink)drink.visible=true;
     }
     if(fall){
-      const pose=fallPose(fall,t),weight=1-pose.release;
-      const normalYaw=figure.rotation.y;
-      const shuffle=Math.sin(pose.release*Math.PI*4)*Math.sin(pose.release*Math.PI);
-      figure.position.set(pose.x*weight+figure.position.x*pose.release,
-        pose.y*weight+figure.position.y*pose.release+.036*Math.abs(shuffle),pose.z*weight+figure.position.z*pose.release);
-      axis.set(fall.dz,0,-fall.dx);
-      const yaw=pose.yaw+Math.atan2(Math.sin(normalYaw-pose.yaw),Math.cos(normalYaw-pose.yaw))*pose.release;
-      base.setFromAxisAngle(up,yaw);
-      figure.quaternion.copy(tilt.setFromAxisAngle(axis,pose.tilt)).multiply(base);
-      for(const {arm,leg,knee,side:s} of limbs){
-        const big=s===side,beat=Math.sin(t*14+fall.variant+s);
-        arm.rotation.x=arm.rotation.x*pose.release+weight*(-.14-1.72*pose.flail-.57*pose.down+.14*pose.brace);
-        arm.rotation.z=arm.rotation.z*pose.release+s*weight*(.12+pose.flail*(big?1.52:1.09)+pose.down*.63+.25*beat*pose.flail);
-        leg.rotation.x=leg.rotation.x*pose.release+weight*(-pose.kick*(big?1.25:.55)-pose.brace*.77+.30*beat*pose.kick)+s*.50*shuffle;
-        leg.rotation.z=s*weight*(.27*pose.kick+.14*pose.down);
-        knee.rotation.x=weight*(pose.shock*.56+pose.kick*(big?1.42:.96)+pose.brace*1.37)+.42*Math.max(0,-s*shuffle);
-      }
+      const pose=poseFallen(rig,fall,t,side);
       if(drink)drink.position.y+=.35*pose.kick;
+      target.dazed=pose.dazed;
+      if(pose.dazed)fallHead(fall,pose,head);
     }else if(t>=0&&t<.72){
       const wave=Math.sin(Math.PI*t/.72);
       figure.rotation.z+=side*.21*wave;
