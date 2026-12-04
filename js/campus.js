@@ -275,6 +275,16 @@ function addPaths(batch,network,height,sticks,hardscape,edges) {
   const clipDrive=circleDriveClip(network);
   const sidewalks=triangleIndex(12);
   const rails=new SpatialGrid(8);
+  // Each landing meets the full end edge of the next stair flight. At a bend
+  // the two centerlines have different normals, which otherwise leaves a
+  // triangular hole beside the middle handrail.
+  const stairEnds=new Map();
+  for(const flight of network.paths.filter(p=>westFlights.has(p.id))){
+    for(const end of [0,-1]){
+      const edge=flight.segments.at(end);
+      stairEnds.set(flight.points.at(end).join(','),[-edge.uz,edge.ux]);
+    }
+  }
   const streets=new Set(['trunk','primary','secondary','tertiary','residential','unclassified','primary_link','secondary_link','tertiary_link','trunk_link']);
   const sign=(p,y,offset)=>[p.x+p.nx*offset,y,p.z+p.nz*offset];
   function rail(a,b,h1,h2,offset,terminal) {
@@ -313,7 +323,15 @@ function addPaths(batch,network,height,sticks,hardscape,edges) {
     const stations=[...distances].sort((a,b)=>a-b).filter((x,i,all)=>!i||x-all[i-1]>.001);
     function station(d) {
       const pos=along(path,d);
-      if(d>0.02&&d<length-.02){
+      if(westLandings.has(path.id)&&(d===0||d===length)){
+        const point=d===0?path.points[0]:path.points.at(-1);
+        const normal=stairEnds.get(point.join(','));
+        if(normal){
+          const direction=pos.nx*normal[0]+pos.nz*normal[1]<0?-1:1;
+          pos.nx=direction*normal[0];
+          pos.nz=direction*normal[1];
+        }
+      } else if(d>0.02&&d<length-.02){
         const before=along(path,d-.02),after=along(path,d+.02);
         const size=Math.hypot(after.x-before.x,after.z-before.z);
         if(size>0){pos.nx=-(after.z-before.z)/size;pos.nz=(after.x-before.x)/size;}

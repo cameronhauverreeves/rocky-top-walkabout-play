@@ -30,20 +30,21 @@ export function createScooterEncounters() {
   let dodged=new WeakSet();
   let cooldown=0;
   function reset(){ignored.clear();dodged=new WeakSet();cooldown=0;}
-  function update(dt,from,to,heading,groups){
+  function update(dt,from,to,heading,groups,{reducedMotion=false}={}){
     cooldown=Math.max(0,cooldown-dt);
     for(const [target,time] of ignored){
       if(time>dt)ignored.set(target,time-dt);
       else if(Math.hypot(to.x-target.x,to.z-target.z)>(target.halfLength??target.radius)+1.6)ignored.delete(target);
     }
     if(cooldown||dt<=0)return;
+    const riderSpeed=Math.hypot(to.x-from.x,to.z-from.z)/dt;
     let victim,first=Infinity,dodge;
     for(const group of groups)for(const target of group??[]){
       const bx=to.x-target.x,bz=to.z-target.z;
-      const bound=(target.halfLength??target.radius)+4;
-      if(Math.abs(bx)>bound||Math.abs(bz)>bound){dodged.delete(target);continue;}
-      if(ignored.has(target))continue;
       const ax=from.x-(target.prevX??target.x),az=from.z-(target.prevZ??target.z);
+      const bound=(target.halfLength??target.radius)+4;
+      if(Math.min(ax,bx)>bound||Math.max(ax,bx)<-bound||Math.min(az,bz)>bound||Math.max(az,bz)<-bound){dodged.delete(target);continue;}
+      if(ignored.has(target)||target.down||target.kind==='person'&&riderSpeed<1.1)continue;
       const relativeSpeed=Math.hypot(bx-ax,bz-az)/dt;
       if(relativeSpeed<1.1)continue;
       const t=intersection(ax,az,bx,bz,target,.31);
@@ -56,12 +57,14 @@ export function createScooterEncounters() {
     if(!target)return;
     const side=(target.x-to.x)*Math.cos(heading)-(target.z-to.z)*Math.sin(heading)>=0?1:-1;
     if(!victim){
-      if(!dodged.has(target)){target.react?.('dodge',side);dodged.add(target);}
+      if(!dodged.has(target)){target.react?.('dodge',side,{reducedMotion});dodged.add(target);}
       return;
     }
     ignored.set(target,1.6);cooldown=.85;
-    target.react?.('hit',side);
-    return {target,side,fraction:first};
+    const dx=to.x-from.x-(target.x-(target.prevX??target.x)),dz=to.z-from.z-(target.z-(target.prevZ??target.z));
+    const travel=Math.hypot(dx,dz),speed=travel/dt;
+    target.react?.('hit',side,{dx:dx/travel,dz:dz/travel,speed,reducedMotion});
+    return {target,side,fraction:first,speed};
   }
   return {update,reset};
 }

@@ -4,18 +4,18 @@ import {createNeighborhoodScenes} from './neighborhood-scenes.js';
 export {createCampusWalkerFactory} from './campus-person.js';
 
 // Parts turning about the same joint share a mesh and its vertex-colour ink.
-export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, {quarry=false}={}) {
+export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, {quarry=false,canStand}={}) {
   const makePerson=createCampusWalkerFactory(T);
   const walkers=activityRoutes(pathSegments,quarry).map((path,i)=>{
     const rig=makePerson(path,i);
     const {figure}=rig;
     scene.add(figure);
     const route=prepareActivity(path,floorHeight,groundContactY);
-    return {...rig,route,reaction:attachReaction(rig,i),pose:{},baseYaw:0,strideOffset:(i*.91)%6.28};
+    return {...rig,route,reaction:attachReaction(rig,i,floorHeight,canStand),pose:{},baseYaw:0,strideOffset:(i*.91)%6.28};
   });
 
   const nearbyTargets=[];
-  const localScenes=createNeighborhoodScenes(T,scene,makePerson,floorHeight,quarry);
+  const localScenes=createNeighborhoodScenes(T,scene,makePerson,floorHeight,quarry,canStand);
   let lastTime=0;
   function update(time,viewer){
     const delta=time-lastTime;
@@ -23,7 +23,7 @@ export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, 
     nearbyTargets.length=0;
     for(const walker of walkers){
       const {route,figure,limbs,cycle,pose,strideOffset,reaction,drink}=walker;
-      sampleActivity(route,time,pose);
+      sampleActivity(route,reaction.activityTime(time),pose);
       const distant=viewer && (pose.x-viewer.x)**2+(pose.z-viewer.z)**2>160**2;
       const wasVisible=figure.visible;
       figure.visible=!distant;
@@ -31,9 +31,8 @@ export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, 
       const stride=pose.moving?Math.sin(time*(5.7+route.speed)+strideOffset):0;
       const hipDrop=cycle?0:.94*(1-Math.cos(stride*.41))*figure.scale.y;
       figure.position.set(pose.x,pose.y-hipDrop,pose.z);
-      figure.rotation.z=0;
+      figure.rotation.set(0,walker.baseYaw,0);
       if(drink){drink.position.y=-.42;drink.rotation.set(0,0,0);}
-      figure.rotation.y=walker.baseYaw;
       if(wasVisible && delta>0 && delta<.25){
         const difference=pose.heading-figure.rotation.y;
         figure.rotation.y+=Math.atan2(Math.sin(difference),Math.cos(difference))*(1-Math.exp(-delta*9));
@@ -41,7 +40,7 @@ export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, 
       walker.baseYaw=figure.rotation.y;
       if(cycle)cycle(time,pose.moving);
       for(const {leg,arm,side} of limbs){
-        leg.rotation.x=stride*side*.41;arm.rotation.x=-stride*side*.32-.065;
+        leg.rotation.set(stride*side*.41,0,0);arm.rotation.x=-stride*side*.32-.065;
         arm.rotation.z=side*.035;
         const gesture=Math.max(0,Math.sin(time*1.2+strideOffset));
         if(side===1 && pose.talking && route.gesture==='talk'){

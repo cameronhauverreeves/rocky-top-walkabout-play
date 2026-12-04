@@ -6,7 +6,7 @@ function follow(points,progress){
   const [a,b]=points.slice(i,i+2);
   return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];
 }
-export function createBusStop(T,scene,kit,stop,floor){
+export function createBusStop(T,scene,kit,stop,floor,canStand){
   const fx=Math.sin(stop.yaw),fz=Math.cos(stop.yaw),root=new T.Group();
   root.name='Volunteer Boulevard · Middle Drive bus stop';scene.add(root);
   const where=([side,along])=>[stop.x-fz*side+fx*along,stop.z+fx*side+fz*along];
@@ -33,7 +33,7 @@ export function createBusStop(T,scene,kit,stop,floor){
       sittingLegs.box([x,.448,.44],[.145,.035,.23],'#c9bea3');
     }
     sittingLegs.finish();
-    return {...rig,sittingLegs:sittingLegs.pivot,reaction:attachReaction(rig,i),x:NaN,z:NaN,y:0,heading:stop.yaw,groundX:Infinity,groundZ:Infinity};
+    return {...rig,sittingLegs:sittingLegs.pivot,reaction:attachReaction(rig,i,floor,canStand),x:NaN,z:NaN,y:0,heading:stop.yaw,groundX:Infinity,groundZ:Infinity};
   });
   const targets=[];
   return {targets,update(time,arrival,visit,viewer){
@@ -55,7 +55,7 @@ export function createBusStop(T,scene,kit,stop,floor){
       }else{
         const boards=(Math.floor(i/2)+visit)%2===0;
         const progress=(t-(boards?6.1:1.0)-(i%2)*1.3)/(boards?4.5:4.75);
-        a.figure.visible=boards?progress<1:progress>0;
+        a.figure.visible=a.reaction.target.down||(boards?progress<1:progress>0);
         if(!a.figure.visible)continue;
         const path=[seat,[4.4,seat[1]+.35],[3.9,3.45],[2.35,3.68],door];
         pos=follow(path,boards?progress:1-progress);
@@ -76,8 +76,8 @@ export function createBusStop(T,scene,kit,stop,floor){
       const legs=moving?Math.sin(time*(i===4&&t<15?13:6.8)+i)*.48:0;
       a.figure.position.set(x,a.y-sitting*.44,z);a.figure.rotation.set(stretch*.45,a.heading,0);
       for(const {arm,leg,side} of a.limbs){
-        a.sittingLegs.visible=sitting>.72;leg.visible=!a.sittingLegs.visible;
-        leg.rotation.x=side*legs-sitting*.76;arm.rotation.x=-.08-side*legs-sitting*.42-stretch*.82;
+        a.sittingLegs.visible=sitting>.72&&!a.reaction.target.down;leg.visible=!a.sittingLegs.visible;
+        leg.rotation.set(side*legs-sitting*.76,0,0);arm.rotation.x=-.08-side*legs-sitting*.42-stretch*.82;
         arm.rotation.z=side*.035;
       }
       if(a.drink){a.drink.position.set(.015,-.42,.115);a.drink.rotation.set(0,0,0);}

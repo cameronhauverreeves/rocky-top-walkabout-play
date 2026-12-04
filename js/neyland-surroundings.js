@@ -6,6 +6,7 @@
 import { landcover, ways } from './geography.js';
 import { along, makePath, inRing, nearestOnSegment } from './campus-surfaces.js';
 import { radioSpeaker } from './tailgate-radio.js';
+import { planFall, fallPose } from './pedestrian-fall.js';
 
 const waterLevel=6.82, deckLevel=7.48;
 const TAU=Math.PI*2;
@@ -429,25 +430,44 @@ export function addNeylandSurroundings(THREE,scene,batch,sticks,height,network){
   function spectator(x,z,h,angle,top,index){
     spectatorParts=[];
     const parts=spectatorParts;
-    // Preserve the batched crowd. Apply a shared pivot only to the individual
-    // who hops back or turns around, then restore their original transforms.
-    let elapsed=Infinity,side=1,struck=false;
+    // Move only this fan's instances; the rest of the crowd stays batched.
+    let elapsed=Infinity,side=1,fall=null,visits=0;
     const tilt=new THREE.Object3D(),origin=new THREE.Matrix4().makeTranslation(-x,-h,-z),matrix=new THREE.Matrix4();
-    tailgateTargets.push({kind:'person',x,y:h,z,radius:.32,
-      react(type,direction){if(type==='dodge'&&elapsed<1)return;elapsed=0;struck=type==='hit';side=direction;},
+    const axis=new THREE.Vector3(),twist=new THREE.Quaternion();
+    const ground=(px,pz)=>yAt(px,pz,.25);
+    const target={kind:'person',x,y:h,z,radius:.32,
+      react(type,direction,impact){
+        if(impact?.reducedMotion||fall||type==='dodge'&&elapsed<.72)return;
+        elapsed=0;side=direction;
+        if(type==='hit'&&(impact?.speed??8)>=2.7){
+          fall=planFall(x,h,z,angle,side,impact,(index+visits++)%3,ground);
+          axis.set(fall.dz,0,-fall.dx);target.down=true;
+        }
+      },
       animate(dt){
-        if(elapsed>1)return;
+        if(elapsed===Infinity)return;
         elapsed+=dt;
-        const t=Math.min(1,elapsed),arc=Math.sin(Math.PI*t),shake=Math.sin(t*Math.PI*3)*(1-t);
-        tilt.position.set(x,h+arc*(struck?.29:.12),z);
-        tilt.rotation.set(.13*arc,side*arc*(struck?1.7:.56),side*shake*.23);tilt.updateMatrix();
+        const done=elapsed>=(fall?.duration??.72);
+        if(fall){
+          const pose=fallPose(fall,elapsed),weight=1-pose.release;
+          tilt.position.set(x+(pose.x-x)*weight,h+(pose.y-h)*weight,z+(pose.z-z)*weight);
+          tilt.quaternion.setFromAxisAngle(axis,pose.tilt).multiply(twist.setFromAxisAngle(up,(pose.yaw-angle)*weight));
+        }else{
+          const arc=Math.sin(Math.PI*Math.min(1,elapsed/.72));
+          tilt.position.set(x,h+arc*.12,z);
+          tilt.rotation.set(.13*arc,side*arc*.56,side*arc*.21);
+        }
+        tilt.updateMatrix();
+        target.prevX=target.x;target.prevZ=target.z;
+        target.x=tilt.position.x;target.y=tilt.position.y;target.z=tilt.position.z;
         for(const {set,index} of parts){
           const m=set.entries[index][0];
-          set.mesh.setMatrixAt(index,t>=1?m:matrix.multiplyMatrices(tilt.matrix,origin).multiply(m));
+          set.mesh.setMatrixAt(index,done?m:matrix.multiplyMatrices(tilt.matrix,origin).multiply(m));
           set.mesh.instanceMatrix.needsUpdate=true;
         }
-        if(t>=1)elapsed=Infinity;
-      }});
+        if(done){elapsed=Infinity;fall=null;target.down=false;target.prevX=x;target.prevZ=z;}
+      }};
+    tailgateTargets.push(target);
     const at=frame(x,z,h,angle),skin=['#97694d','#ce9a76','#875c45','#daa982','#bb835e'][index%5],slacks=['#595c60','#525e64','#b3a189','#666a6d'][index%4];
     const stature=.92+random()*.14,p=(u,y,v)=>at(u*stature,y*stature,v*stature);
     for(const side of [-1,1]){

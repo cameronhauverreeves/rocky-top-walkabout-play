@@ -9,7 +9,7 @@ const smooth=x=>{const t=clamp(x);return t*t*(3-2*t);};
 const mix=(a,b,t)=>a+(b-a)*t;
 const yaw=(x,z,tx,tz)=>Math.atan2(tx-x,tz-z);
 
-export function createNeighborhoodScenes(T,scene,makePerson,floor,quarry){
+export function createNeighborhoodScenes(T,scene,makePerson,floor,quarry,canStand){
   const materials=new Map(),cube=new T.BoxGeometry(1,1,1),sphere=new T.SphereGeometry(1,8,6);
   function material(ink){
     if(!materials.has(ink))materials.set(ink,new T.MeshLambertMaterial({color:ink,flatShading:true}));
@@ -28,7 +28,7 @@ export function createNeighborhoodScenes(T,scene,makePerson,floor,quarry){
   let id=40;
   function person(place,name,options={}){
     const rig=makePerson({name,...options},++id);
-    rig.reaction=attachReaction(rig,id);place.people.push(rig);place.group.add(rig.figure);
+    rig.reaction=attachReaction(rig,id,floor,canStand);place.people.push(rig);place.group.add(rig.figure);
     return rig;
   }
   function pose(a,x,y,z,heading,stride=0){

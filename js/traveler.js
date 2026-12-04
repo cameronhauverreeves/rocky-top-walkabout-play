@@ -49,20 +49,21 @@ export function createTraveler(T, scene, campus, groundContactY) {
   let lean = 0, airborne = false, impact=null;
   function clearImpact(){
     if(!impact)return;
+    impact.vehicle.position.set(0,0,0);impact.vehicle.rotation.set(0,0,0);
     impact=null;
     person.group.position.set(0,0,0);person.group.rotation.set(0,0,0);
     person.cap.position.set(0,0,0);person.cap.rotation.set(0,0,0);
-    scooter.group.position.set(0,0,0);scooter.group.rotation.set(0,0,0);
   }
   const windshield=new T.Vector3(),capRotation=new T.Quaternion(),windowTilt=new T.Quaternion();
   const carAngles=new T.Euler(0,0,0,'YXZ');
   function stumble(contact,player,speed,reducedMotion){
+    bikePhysics.stop();
     scooterPhysics.stop();
     motion.speed=motion.bank=motion.driveLoad=0;
     const {side,target}=contact;
     const hood=target.kind==='car'&&speed>2.2;
     const forward=(player.x-target.x)*Math.sin(target.yaw??0)+(player.z-target.z)*Math.cos(target.yaw??0);
-    impact={age:0,side,hood,target,windshield:hood&&forward>-.15,reducedMotion,
+    impact={age:0,side,hood,target,vehicle:motion.scooting?scooter.group:bicycle.group,windshield:hood&&forward>-.15,reducedMotion,
       duration:reducedMotion ? .36 : hood ? 1.28 : .78};
   }
   function animateImpact(dt,player){
@@ -98,8 +99,8 @@ export function createTraveler(T, scene, campus, groundContactY) {
       windowTilt.setFromEuler(carAngles.set(.63,target.yaw,side*.24,'YXZ'));
       person.cap.quaternion.slerp(capRotation.multiply(windowTilt),settle);
     }
-    scooter.group.rotation.z=-side*.67*beat;
-    scooter.group.position.x=-side*.32*beat;
+    impact.vehicle.rotation.z=-side*.67*beat;
+    impact.vehicle.position.x=-side*.32*beat;
   }
   let lastX, lastZ, lastYaw, lastVehicle, lastFloor, lastSteering, lastBank;
   let lastDropping = false;
@@ -120,6 +121,9 @@ export function createTraveler(T, scene, campus, groundContactY) {
   const parked=(x,z,y)=>parkedCarBlocks(scene,x,z,y);
   const bikePhysics = createBikePhysics(campus,motion,'bike',parked);
   const scooterPhysics = createBikePhysics(campus,motion,'scooter',parked);
+  function boost(mode) {
+    (mode==='scooter' ? scooterPhysics : bikePhysics).boost();
+  }
   function stop() {
     clearImpact();
     bikePhysics.stop();
@@ -247,5 +251,5 @@ export function createTraveler(T, scene, campus, groundContactY) {
       trails.update(flight,dt);
     } else trails.clear();
   }
-  return {motion, reset, stop, walk, stumble, get recovering(){return impact && impact.age < impact.duration*.50;}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
+  return {motion, reset, stop, walk, boost, stumble, get recovering(){return impact && impact.age < impact.duration*.50;}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
 }

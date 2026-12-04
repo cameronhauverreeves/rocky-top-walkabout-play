@@ -22,6 +22,10 @@ import { guides as campusGuides } from './guide.js';
 import { drawMap, mapPoint } from './campus-map.js';
 import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
+import {createChallenges} from './campus-challenges.js';
+import {createChallengeMarker} from './challenge-marker.js';
+import {createChallengeBoard} from './challenge-board.js';
+import {addRideBoosts} from './ride-boosts.js';
 import {nearbyParkedCars,parkedCarBlocks} from './parked-cars.js';
 import { createTraveler, angleDifference } from './traveler.js';
 import { createFollowCamera } from './follow-camera.js';
@@ -80,8 +84,23 @@ audio.setVolume(volume);
 const progressKey = atQuarry ? 'rocky-top-walkabout:quarry:visited:v1' : 'rocky-top-walkabout:visited:v1';
 let district, guides = campusGuides, visited = new Set();
 let renderer, camera, scene, campus, updateWalkers;
-let traveler, followCamera, flight, traffic;
+let traveler, followCamera, flight, traffic, rideBoosts;
 const encounters=createScooterEncounters();
+let challengeStorage;
+try { challengeStorage = window.localStorage; } catch {}
+const challengeGame = createChallenges(challengeStorage);
+const challengeBoard = createChallengeBoard(challengeGame, {
+  select: challenge => playChallenge(challenge),
+  restart: challenge => playChallenge(challenge, true),
+  leave: () => {
+    pauseChallenge();
+    challengeGame.quit();
+    challengeBoard.dialog.close();
+    start();
+    announce('Back to exploring campus');
+  },
+}, challengeStorage);
+let challengeMarker, challengeRunning = false, markerTarget, markerY, lastChallengeTick;
 const activityViewer={x:0,y:0,z:0,floorY:0,heading:0,speed:0,travelMode:'walk'};
 let baseFov = 60, flightLift = 0, liftPointer = null;
 let liftPulseTimer;
@@ -284,18 +303,23 @@ async function initializeWorld(showStage) {
     flight = createFlight(campus);
     followCamera = createFollowCamera(THREE, scene, camera);
     traveler = createTraveler(THREE, scene, campus, followCamera.groundContactY);
+    if (!district) {
+      rideBoosts = addRideBoosts(THREE, scene, campus);
+      challengeMarker = createChallengeMarker(THREE, scene);
+    }
     const paths = district ? campus.pedestrianRoutes : walkerRoutes(campus.landmarks, campus.canStand);
     if (paths?.length) {
-      updateWalkers = addWalkers(THREE, scene, campus.surfaceHeight, paths, followCamera.groundContactY, {quarry: atQuarry});
+      updateWalkers = addWalkers(THREE, scene, campus.surfaceHeight, paths, followCamera.groundContactY, {quarry: atQuarry,canStand:campus.canStand});
       updateWalkers(0, campus.spawn);
     }
-    if(!district)traffic=createCampusTraffic(THREE,scene,campus.surfaceHeight);
+    if(!district)traffic=createCampusTraffic(THREE,scene,campus.surfaceHeight,campus.canStand);
     await showStage(92, 'Inking the scenery');
     applyPosterInks(THREE, scene);
     resetPosition();
     await showStage(96, 'Drawing the first view');
     resize();
     get('start-button').disabled = false;
+    get('challenges-button').hidden = get('intro-challenges').hidden = Boolean(district);
     get('intro-walk').disabled = false;
     get('intro-neyland').disabled = false;
   } catch (error) {
@@ -325,6 +349,7 @@ function resize() {
 }
 
 function resetPosition() {
+  pauseChallenge();
   stopGuidedWalk();
   const spawn = campus.spawn;
   Object.assign(player, { pitch: 0.08, altitude: 0 }, spawn);
@@ -405,9 +430,9 @@ function frame(now) {
     }
     const people=updateWalkers?.targets()??[];
     traffic?.update(active&&!reducedMotion.matches?dt:0,activityViewer,people,trafficSound);
-    if(active&&riding&&rideType==='scooter'&&!flying){
+    if(active&&riding&&!flying){
       const hit=encounters.update(dt,before,activityViewer,traveler.motion.yaw,
-        [people,traffic?.targets(),nearbyParkedCars(scene,player.x,player.z)]);
+        [people,traffic?.targets(),nearbyParkedCars(scene,player.x,player.z)],{reducedMotion:reducedMotion.matches});
       if(hit){
         const speed=Math.abs(traveler.motion.speed);
         if(hit.fraction<1&&player.fallSpeed==null){
@@ -415,9 +440,10 @@ function frame(now) {
           if(campus.canStand(x,z,player.floorY)){player.x=x;player.z=z;player.floorY=campus.surfaceHeight(x,z,player.floorY);}
         }
         traveler.stumble(hit,player,speed,reducedMotion.matches);
-        get('scooter-pace').textContent='0';
+        get(rideType+'-pace').textContent='0';
       }
     }
+    if (challengeRunning) updateChallenge(now);
     renderFrame(dt);
     if (active) {
       const moved = Math.hypot(player.x-oldX, player.z-oldZ, flying ? player.altitude-oldY : 0);
@@ -514,7 +540,16 @@ function updatePlayer(dt) {
     const throttle = traveler.recovering ? 0 : forward;
     const brake = Number(keys.has('Space') || traveler.recovering);
     const ride = rideType==='scooter' ? traveler.scoot : traveler.ride;
+    const oldX=player.x, oldZ=player.z;
     const turn = ride(player,dt,throttle,steer,run,brake);
+    if(rideBoosts && !brake && throttle>=0 && traveler.motion.speed>1 && player.fallSpeed==null){
+      const pad=rideBoosts.crossing(oldX,oldZ,player.x,player.z,player.floorY);
+      if(pad){
+        traveler.boost(rideType);
+        announce('Speed boost!');
+      }
+    }
+    get('view-controls').classList.toggle('ride-boosted',traveler.motion.boostTime>0);
     if (shouldFollow(steer, throttle)) {
       // Track normal steering immediately, but ease through a sudden wall deflection.
       player.yaw += THREE.MathUtils.clamp(turn,-2*dt,2*dt);
@@ -627,6 +662,7 @@ function setTravelMode(mode) {
     resetTraveler();
   }
   if (mode === 'fly') {
+    pauseChallenge();
     if(guided)stopGuidedWalk();
     const speed = Math.max(0,traveler.motion.speed);
     flight.launch(player,{speed,yaw:traveler.motion.yaw});
@@ -653,6 +689,7 @@ function setTravelMode(mode) {
 }
 
 function updateMode() {
+  get('view-controls').classList.remove('ride-boosted');
   clearFlightLift();
   get('walk-button').setAttribute('aria-pressed', String(!flying && !riding));
   for (const mode of ['bike','scooter']) {
@@ -677,6 +714,7 @@ function updateMode() {
 
 function flyOverDestination(){
   if(!campus)return;
+  pauseChallenge();
   stopGuidedWalk();
   if(mapDialog.open)mapDialog.close();
   start(false);
@@ -697,6 +735,7 @@ function flyOverDestination(){
 }
 
 function jumpTo(id) {
+  pauseChallenge();
   stopGuidedWalk();
   const target = landmarks.find((item) => item.id === id);
   if (!target) return;
@@ -740,7 +779,10 @@ function markVisited(id) {
   }
 }
 
-function openGuide(id) {
+function openGuide(id, freshPhoto = false) {
+  const print = get('fresh-postcard');
+  print.hidden = !freshPhoto;
+  if (!freshPhoto) print.replaceChildren();
   const content = guides[id];
   if (!content) return;
   markVisited(id);
@@ -828,9 +870,10 @@ function refreshHud() {
   get('elevation-label').hidden=!Number.isFinite(floor);
   get('elevation-value').textContent=Number.isFinite(floor)?Math.round((floor+(district?.datum ?? terrainDatumM))*3.28084)+' ft elev.':'';
   const deskSign = campus?.nearDeskSign?.(player.x,player.z);
-  const canInspect = active && !flying && (deskSign || shortest < 14);
+  const postcard = nearbyPostcard();
+  const canInspect = active && !flying && (postcard || deskSign || shortest < 14);
   inspectButton.hidden = !canInspect;
-  if (canInspect) inspectButton.lastElementChild.textContent = deskSign ? 'Read desk sign' : 'Inspect ' + nearest.title;
+  if (canInspect) inspectButton.lastElementChild.textContent = postcard ? 'Stamp postcard · ' + guides[postcard].title : deskSign ? 'Read desk sign' : 'Inspect ' + nearest.title;
   const completion = visited.size + ' / ' + landmarks.length;
   const compactCount = get('compact-count'), compactText = visited.size + '/' + landmarks.length;
   if (compactCount.textContent !== compactText) compactCount.textContent = compactText;
@@ -854,15 +897,16 @@ function refreshHud() {
 }
 
 function refreshMaps() {
-  const route=trailDestination?(atQuarry?quarryLocalTrail:trailPoints):guided?.points;
+  const objective = challengeRunning ? challengeGame.target : null;
+  const route=objective?.route ?? (trailDestination?(atQuarry?quarryLocalTrail:trailPoints):guided?.points);
   const regional=!district&&Boolean(trailDestination||player.x>1100||player.z>800);
   if(regional!==Boolean(fullMapView.regional)){
     fullMapView.regional=regional;
     Object.assign(fullMapView,regional?{cx:230,cz:1050,zoom:1}:district?.mapCenter??{cx:25,cz:75,zoom:1});
   }
-  drawMap(miniCanvas, landmarks, player, visited, selected, { district:district?.map, flying, regional,route });
+  drawMap(miniCanvas, landmarks, player, visited, selected, { district:district?.map, flying, regional, route, objective });
   if (!mapDialog.open) return;
-  drawMap(mapCanvas, landmarks, player, visited, selected, { ...fullMapView, aerial: mapAerial, route });
+  drawMap(mapCanvas, landmarks, player, visited, selected, { ...fullMapView, aerial: mapAerial, route, objective });
   const positions=landmarks.map(stop=>mapPoint(mapCanvas, landmarks, stop.x, stop.z, fullMapView));
   district?.map.spaceMarkers(positions);
   for (const [i,stop] of landmarks.entries()) {
@@ -875,7 +919,94 @@ function refreshMaps() {
   }
 }
 
+function openChallenges(result) {
+  challengeBoard.prepare(result);
+  showPanel(challengeBoard.dialog);
+}
+
+function playChallenge(challenge, restart = false) {
+  if (!campus || district) return;
+  const resume = !restart && challengeGame.active?.id === challenge.id;
+  challengeBoard.dialog.close();
+  if (resume && challengeRunning) {
+    canvas.focus({preventScroll:true});
+    return;
+  }
+  if (!resume) challengeGame.start(challenge.id, !restart);
+  stopGuidedWalk();
+  flying = false;
+  riding = challenge.startMode === 'scooter';
+  if (riding) rideType = 'scooter';
+  const previous = challenge.steps[challengeGame.active.step - 1];
+  const next = challengeGame.target;
+  const route = previous ? [[previous.x,previous.z],[next.x,next.z]] : [challenge.start,challenge.lookAt];
+  arriveAtRouteStart(route);
+  updateMode();
+  challengeRunning = true;
+  lastChallengeTick = undefined;
+  start(false);
+  drawChallengeMarker(performance.now());
+  challengeBoard.track(player);
+  refreshMaps();
+  renderFrame();
+  canvas.focus({preventScroll:true});
+}
+
+function pauseChallenge() {
+  if (!challengeRunning) return;
+  challengeRunning = false;
+  challengeGame.interrupt();
+  markerTarget = null;
+  challengeMarker.update(null);
+  challengeBoard.track(null);
+  lastChallengeTick = undefined;
+}
+
+function drawChallengeMarker(now) {
+  const target = challengeGame.target;
+  if (target !== markerTarget) {
+    markerTarget = target;
+    markerY = target && (target.y ?? campus.surfaceHeight(target.x, target.z));
+  }
+  challengeMarker.update(target, markerY, now / 1000, reducedMotion.matches);
+}
+
+function handleChallengeEvent(event) {
+  if (!event) return;
+  if (event.type === 'complete') {
+    pauseChallenge();
+    openChallenges(event);
+  } else {
+    announce(event.label);
+    drawChallengeMarker(performance.now());
+    challengeBoard.track(player);
+  }
+  refreshHud();
+  refreshMaps();
+}
+
+function updateChallenge(now) {
+  // Use playing time for the race, including slow frames. Menus and time spent
+  // in another tab do not add seconds to the ride.
+  const dt = lastChallengeTick === undefined ? 0 : (now - lastChallengeTick) / 1000;
+  lastChallengeTick = now;
+  handleChallengeEvent(challengeGame.update({x:player.x,z:player.z,y:player.floorY,
+    mode:flying?'fly':riding?rideType:'walk',dt}));
+  if (!challengeRunning) return;
+  drawChallengeMarker(now);
+  if (now - lastMap > 80) challengeBoard.track(player);
+}
+
+function postcardPose() {
+  return {x:player.x,z:player.z,y:player.floorY,mode:flying?'fly':riding?rideType:'walk'};
+}
+function nearbyPostcard() {
+  const id = challengeRunning && challengeGame.target?.inspect;
+  return id && challengeGame.canInspect(id, postcardPose()) ? id : null;
+}
+
 function showPanel(dialog) {
+  lastChallengeTick = undefined;
   for (const shown of document.querySelectorAll('dialog[open]')) {
     if (shown !== dialog) shown.close();
   }
@@ -887,6 +1018,7 @@ function showPanel(dialog) {
 
 function crossDistrict(){
   if(leavingDistrict)return;
+  pauseChallenge();
   leavingDistrict=true;
   const [x,z]=(atQuarry?onCampusMap:onQuarryMap)([player.x,player.z]);
   const mode=flying?'fly':riding?rideType:'walk';
@@ -932,6 +1064,7 @@ function updateRegionalRoute(){
 }
 function startRegionalRoute(){
   if(!campus)return;
+  pauseChallenge();
   mapDialog.close();
   const path=atQuarry?[...quarryLocalTrail].reverse():trailPoints;
   const direction=atQuarry?'campus':'quarry';
@@ -956,6 +1089,7 @@ function arriveAtRouteStart(points) {
 }
 function startGuidedWalk(destination='ayres') {
   if (!campus) return;
+  pauseChallenge();
   if (mapDialog.open) mapDialog.close();
   start(false);
   flying=riding=false;
@@ -1068,6 +1202,7 @@ function visitBuilding(id, entrance) {
   arriveAtBuilding(view,message);
 }
 function arriveAtBuilding(view,message) {
+  pauseChallenge();
   stopGuidedWalk();
   if (mapDialog.open) mapDialog.close();
   start(false);
@@ -1096,6 +1231,7 @@ get('download-data').addEventListener('click', () => {
 
 get('map-stadium-flight').addEventListener('click',flyOverDestination);
 get('start-button').addEventListener('click', () => start());
+for (const id of ['intro-challenges','challenges-button','challenge-hud']) get(id).addEventListener('click', () => openChallenges());
 get('map-button').addEventListener('click', () => showPanel(mapDialog));
 get('minimap-button').addEventListener('click', () => showPanel(mapDialog));
 get('fallback-map').addEventListener('click', () => showPanel(mapDialog));
@@ -1241,6 +1377,19 @@ function rollInFlight() {
 get('fly-roll').addEventListener('click',rollInFlight);
 function inspectNearby() {
   if (inspectButton.hidden) return;
+  const postcard = nearbyPostcard();
+  if (postcard) {
+    const event = challengeGame.inspect(postcard,postcardPose());
+    if (event) {
+      markVisited(postcard);
+      challengeMarker.update(null);
+      renderer.render(scene, camera);
+      const captured = challengeBoard.capture(postcard, canvas);
+      if (event.type !== 'complete') openGuide(postcard, captured);
+      handleChallengeEvent(event);
+      return;
+    }
+  }
   if (campus?.nearDeskSign?.(player.x,player.z)) announce(ROBINSON_DEDICATION);
   else if (nearest) openGuide(nearest.id);
 }
@@ -1319,6 +1468,7 @@ function releaseControls() {
 window.addEventListener('blur', () => {flightPaused=true; releaseControls();});
 window.addEventListener('focus', () => {flightPaused=false;});
 document.addEventListener('visibilitychange', () => {
+  lastChallengeTick = undefined;
   if (document.hidden) releaseControls();
   syncSoundPause();
 });
@@ -1392,6 +1542,7 @@ export async function startGame(showStage) {
     else start();
     if(query.get('mode')==='scooter')setTravelMode('scooter');
   }
+  else if(campus && initialView==='challenges')openChallenges();
   else if(initialView==='neyland')flyOverDestination();
   else if(campus && initialView==='gate-21')jumpTo('neyland');
   else if(campus && initialView==='neyland-west')visitBuilding('neyland-west');

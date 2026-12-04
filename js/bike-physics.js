@@ -23,9 +23,18 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
   let surface, sinSlope, cosSlope;
   let contactX, contactZ, contactY;
   let backHeld = false, backing = false;
+  let boostedRunout = false;
+
+  function boost() {
+    if (motion.speed <= 1) return;
+    motion.boostTime = 1.7;
+    boostedRunout = true;
+  }
 
   function stop() {
     backHeld = backing = false;
+    motion.boostTime = 0;
+    boostedRunout = false;
     motion.bank = 0;
     if(electric)motion.motorPower=0;
     sampledX = undefined;
@@ -74,11 +83,18 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const uphill = Math.max(0, direction * gravity * sinSlope);
     const pushOffSpeed = electric ? 3 : 1.5;
     const pushing = direction * uphill * Math.min(1,Math.abs(drive)/2) * clamp(1-speed/pushOffSpeed,0,1);
-    const a = (drive+pushing)*(1-brake) - gravity*sinSlope - direction*(drag+braking);
+    const motorCap=electric?scooterMaxSpeed:19;
+    const charged=motion.boostTime>0;
+    const boostCap=electric?19.2:20.5;
+    // The painted strip pushes through the tires. The last half second eases
+    // out and braking cuts the assist immediately, even in a corner.
+    const assist=charged ? 8.8*Math.min(1,motion.boostTime/.50)*clamp((boostCap-v)/3.2,0,1) : 0;
+    const a = (drive+pushing+assist)*(1-brake) - gravity*sinSlope - direction*(drag+braking);
     const next = v + a*h;
     // Crossing zero ends the roll. Starting in the other direction takes its own input.
     if (direction*next <= 0) return 0;
-    return clamp(next,-1.4,electric?scooterMaxSpeed:19);
+    const limit=charged ? boostCap : boostedRunout ? Math.max(motorCap,v-1.8*h) : motorCap;
+    return clamp(next,-1.4,limit);
   }
 
   function connected(ax,az,ay,bx,bz,by,tolerance) {
@@ -120,8 +136,8 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       Math.abs(floor-campus.surfaceHeight(player.x,player.z,currentY)) <= .32;
     const dropping = (inAir && !landsOnRise) || floor < currentY-.32;
     const bodyY = dropping ? currentY : floor;
-    // At riding speed the scooter handles vehicle contact with its crash animation.
-    if ((!electric || Math.abs(motion.speed)<1.1) && parkedCarBlocks?.(x,z,bodyY)) return false;
+    // At riding speed the encounter system handles vehicle contact with its crash animation.
+    if (Math.abs(motion.speed)<1.1 && parkedCarBlocks?.(x,z,bodyY)) return false;
     if (!Number.isFinite(floor) || !campus.canStand(x,z,currentY)) {
       contactX=x; contactZ=z; contactY=currentY; return false;
     }
@@ -176,12 +192,15 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     if (!backHeld) backing = false;
     if (backHeld && !backing) brake = Math.max(brake,-pedal);
     if (motion.speed < 0 && pedal > 0) brake = 1;
+    if (brake || backHeld) motion.boostTime=0;
     let traveled = 0, phaseChange = 0;
     const initialSpeed=motion.speed;
     // Keep axle collision sweeps short even on slower devices or fast descents.
     const steps = Math.max(1,Math.ceil(dt * Math.max(60,(Math.abs(motion.speed)+1)/.20)));
     const h = dt / steps;
     for (let i=0; i<steps; i++) {
+      if (motion.boostTime>0) motion.boostTime=Math.max(0,motion.boostTime-h);
+      if (!motion.boostTime && motion.speed<=(electric?scooterMaxSpeed:19)) boostedRunout=false;
       if (player.fallSpeed != null) {
         // No tyre grip in midair. Carry the take-off velocity until a wheel
         // lands or the rider actually hits the side of an obstacle.
@@ -195,6 +214,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
         continue;
       }
       readGround(player);
+      if (motion.surface==='steps') motion.boostTime=0;
       const v = nextSpeed(motion.speed,h,pedal,brake,sprint);
       const speed = Math.abs(v);
       // Big handlebar angles for walking-speed U-turns; progressively wider arcs at speed.
@@ -211,6 +231,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       const stride = (motion.speed+v)*.5*h;
       const retained = stride === 0 ? 0 : advance(player,stride*cosSlope,curvature);
       motion.speed = retained ? v*retained : 0;
+      if (!retained) motion.boostTime=0;
       if (retained) {
         traveled += stride*retained;
         if (!electric && v > 0 && pedal > 0 && brake === 0) phaseChange += Math.min(12, v/(.38+.065*v))*h;
@@ -234,5 +255,5 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     }
     return motion.yaw-oldYaw;
   }
-  return {ride,stop};
+  return {ride,stop,boost};
 }

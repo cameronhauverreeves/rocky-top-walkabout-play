@@ -1,4 +1,6 @@
 import { makeCampusCycle } from './campus-cyclist.js';
+import { Quaternion, Vector3 } from './three.module.min.js';
+import { planFall, fallPose } from './pedestrian-fall.js';
 
 export function createCampusWalkerFactory(T){
   const fabric=new T.MeshLambertMaterial({vertexColors:true,flatShading:true});
@@ -84,13 +86,16 @@ export function createCampusWalkerFactory(T){
       cycle=makeCampusCycle(T,figure,shirt,skin,pants);
     }
     for(const side of cyclist?[]:[-1,1]){
-      const leg=joint(figure,'Leg and sneaker',[side*.095,.96,0],shell=>{
+      const leg=joint(figure,'Thigh',[side*.095,.96,0],shell=>{
+        shell(pants,[[-.421,shorts?.091:.078,shorts?.086:.077,0,.008],[-.389,.078,.077,0,.008],[-.127,.091,.105],[-.017,.098,.11],[.021,.079,.092]]);
+      });
+      const knee=joint(leg,'Shin and sneaker',[0,-.415,0],draw=>{
+        const shell=(color,rings,sides)=>draw(color,rings.map(([y,...ring])=>[y+.415,...ring]),sides);
         if(shorts){
           shell(skin,[[-.839,.047,.043],[-.67,.062,.067,0,-.014],[-.447,.062,.071],[-.355,.073,.077]]);
           shell('#e4dcc9',[[-.842,.05,.05],[-.765,.052,.053]]);
         }
-        const hem=shorts?-.421:-.839;
-        shell(pants,[[hem,shorts?.091:.055,shorts?.086:.052],[-.389,.078,.077,0,.008],[-.127,.091,.105],[-.017,.098,.11],[.021,.079,.092]]);
+        if(!shorts)shell(pants,[[-.839,.055,.052],[-.397,.078,.077,0,.008]]);
         shell('#4c4a41',[[-.926,.075,.125,0,.035],[-.884,.082,.135,0,.038],[-.848,.068,.094,0,.017],[-.818,.058,.066]]);
         shell('#d5ccaf',[[-.95,.081,.131,0,.041],[-.924,.083,.134,0,.041]],8);
       });
@@ -112,7 +117,7 @@ export function createCampusWalkerFactory(T){
         shell(skin,[[-.466,.031,.039,side*.018,.055],[-.431,.044,.051,side*.016,.061],[-.369,.038,.037,side*.014,.039],[-.253,.048,.051,side*.023,.003],[-.172,.052,.055,side*.025,-.01]],7);
         shell(shirt,[[-.228,.06,.064,side*.024,-.008],[-.162,.07,.071,side*.028,-.007],[-.048,.081,.076],[.017,.063,.057,-side*.019,0]],8);
       });
-      limbs.push({leg,arm,side});
+      limbs.push({leg,knee,arm,side});
     }
     let drink;
     if(!cyclist && (path.coffee || (path.mappedSidewalk && i%4===1))){
@@ -127,35 +132,60 @@ export function createCampusWalkerFactory(T){
   };
 }
 
-// A near miss gets a shoulder tuck. A hit produces a startled hop and a
-// wobbling recovery. The coffee cup stays level as the arm catches it.
-export function attachReaction(rig,index){
+// Animate on top of the current routine. Bus passengers and tour groups can
+// rejoin a shared schedule while independent walkers pause their own route.
+export function attachReaction(rig,index,floor,canStand){
   const {figure,limbs,drink}=rig;
-  let start=-Infinity,time=0,side=1,kind='',count=0;
-  const target={kind:'person',x:0,y:0,z:0,radius:.33,react(type,direction){
-    if(type==='dodge' && time-start<1.6 || type==='hit' && kind==='hit' && time-start<1.4)return;
-    start=time;side=direction<0?-1:1;kind=type;count++;
+  const tilt=new Quaternion(),base=new Quaternion(),axis=new Vector3(),up=new Vector3(0,1,0);
+  let start=-Infinity,time=0,side=1,fall=null,count=0,paused=0,clockStart=-Infinity,clockHold=0;
+  const target={kind:'person',x:0,y:0,z:0,radius:.33,react(type,direction,impact){
+    if(impact?.reducedMotion||fall||type==='dodge'&&time-start<.72)return;
+    start=time;side=direction<0?-1:1;
+    if(type==='hit'&&(impact?.speed??8)>=2.7){
+      fall=planFall(target.x,target.y,target.z,figure.rotation.y,side,impact,(index+count++)%3,floor,canStand);
+      target.down=true;
+      paused+=Math.min(clockHold,Math.max(0,start-clockStart));
+      clockStart=start;clockHold=fall.rise+.57;
+    }
   }};
-  return {target,update(now){
-    target.prevX=now>time && now-time<.25 && target.initialized ? target.x : figure.position.x;
-    target.prevZ=now>time && now-time<.25 && target.initialized ? target.z : figure.position.z;
-    time=now;target.x=figure.position.x;target.y=figure.position.y;target.z=figure.position.z;target.initialized=true;
-    const p=(time-start)/(kind==='hit'?1.05:.72);
-    if(p<0||p>=1)return;
-    const wave=Math.sin(Math.PI*p),jump=Math.sin(Math.PI*Math.min(1,p*1.8));
-    const struck=kind==='hit',twist=struck && (index+count)%3===0;
-    figure.position.y+=jump*(struck?.28:.12);
-    figure.rotation.z+=side*(struck?.28:.17)*Math.sin(p*Math.PI*3)*(1-p);
-    figure.rotation.y+=side*(twist?Math.PI*2*p:wave*.48);
-    for(const limb of limbs){
-      limb.arm.rotation.x-=wave*(drink&&limb.side===1?1.2:.54);
-      limb.arm.rotation.z+=limb.side*wave*(struck?1.32:.62);
-      limb.leg.rotation.x+=limb.side*jump*.53;
+  return {target,activityTime(now){return now-paused-Math.min(clockHold,Math.max(0,now-clockStart));},update(now){
+    const previous=now>time&&now-time<.25&&target.initialized;
+    time=now;
+    const t=now-start;
+    if(fall&&t>=fall.duration){
+      fall=null;target.down=false;
+      for(const {knee} of limbs)knee.rotation.x=0;
     }
-    if(drink){
-      drink.position.y+=jump*.36;
-      drink.rotation.x=-limbs[1].arm.rotation.x;
-      drink.rotation.z=-limbs[1].arm.rotation.z;
+    if(fall){
+      const pose=fallPose(fall,t),weight=1-pose.release;
+      const normalYaw=figure.rotation.y;
+      const shuffle=Math.sin(pose.release*Math.PI*4)*Math.sin(pose.release*Math.PI);
+      figure.position.set(pose.x*weight+figure.position.x*pose.release,
+        pose.y*weight+figure.position.y*pose.release+.036*Math.abs(shuffle),pose.z*weight+figure.position.z*pose.release);
+      axis.set(fall.dz,0,-fall.dx);
+      const yaw=pose.yaw+Math.atan2(Math.sin(normalYaw-pose.yaw),Math.cos(normalYaw-pose.yaw))*pose.release;
+      base.setFromAxisAngle(up,yaw);
+      figure.quaternion.copy(tilt.setFromAxisAngle(axis,pose.tilt)).multiply(base);
+      for(const {arm,leg,knee,side:s} of limbs){
+        const big=s===side,beat=Math.sin(t*14+fall.variant+s);
+        arm.rotation.x=arm.rotation.x*pose.release+weight*(-.14-1.72*pose.flail-.57*pose.down+.14*pose.brace);
+        arm.rotation.z=arm.rotation.z*pose.release+s*weight*(.12+pose.flail*(big?1.52:1.09)+pose.down*.63+.25*beat*pose.flail);
+        leg.rotation.x=leg.rotation.x*pose.release+weight*(-pose.kick*(big?1.25:.55)-pose.brace*.77+.30*beat*pose.kick)+s*.50*shuffle;
+        leg.rotation.z=s*weight*(.27*pose.kick+.14*pose.down);
+        knee.rotation.x=weight*(pose.shock*.56+pose.kick*(big?1.42:.96)+pose.brace*1.37)+.42*Math.max(0,-s*shuffle);
+      }
+      if(drink)drink.position.y+=.35*pose.kick;
+    }else if(t>=0&&t<.72){
+      const wave=Math.sin(Math.PI*t/.72);
+      figure.rotation.z+=side*.21*wave;
+      for(const {arm,leg,knee,side:s} of limbs){
+        arm.rotation.z+=s*wave*.73;arm.rotation.x-=wave*.43;
+        leg.rotation.x+=s*wave*.30;knee.rotation.x=.20*wave;
+      }
+    }else{
+      for(const {knee} of limbs)knee.rotation.x=0;
     }
+    target.prevX=previous?target.x:figure.position.x;target.prevZ=previous?target.z:figure.position.z;
+    target.x=figure.position.x;target.y=figure.position.y;target.z=figure.position.z;target.initialized=true;
   }};
 }

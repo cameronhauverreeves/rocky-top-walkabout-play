@@ -213,6 +213,18 @@ export function drawMap(canvas, landmarks, player, visited, selected, options = 
       disk(ctx,x,y,4.2,'#222a22'); disk(ctx,x,y,3, l.id === selected || visited.has(l.id) ? '#ffab56':'#ece2cb');
     }
   }
+  if (options.objective) {
+    const x = left + options.objective.x * scale, y = top + options.objective.z * scale;
+    disk(ctx, x, y, 5, '#203c35');
+    disk(ctx, x, y, 3, '#ffa348');
+    ctx.fillStyle = '#203c35';
+    ctx.fillRect(x - 1, y - 14, 12, 8);
+    ctx.fillRect(x - 1, y - 9, 2, 10);
+    for (let row = 0; row < 2; row++) for (let col = 0; col < 3; col++) {
+      ctx.fillStyle = (row + col) % 2 ? '#ff9b3d' : '#fff2cf';
+      ctx.fillRect(x + col * 3, y - 13 + row * 3, 3, 3);
+    }
+  }
   ctx.save();
   ctx.translate(left + player.x * scale, top + player.z * scale); ctx.rotate(-player.yaw);
   ctx.beginPath(); ctx.moveTo(0,-8); ctx.lineTo(5.5,6); ctx.lineTo(0,3); ctx.lineTo(-5.5,6); ctx.closePath();

@@ -15,10 +15,10 @@ const vehicles=[
 ];
 const ahead=(to,from,route)=>(to-from+route.length)%route.length;
 const nearest=(from,route,list)=>list.reduce((min,s)=>Math.min(min,ahead(s,from,route)),Infinity);
-export function createCampusTraffic(T,scene,floor){
+export function createCampusTraffic(T,scene,floor,canStand){
   const routes=trafficRoutes(),kit=vehicleParts(T),actors=[],visibleTargets=[];
   const stopPose=routePose(routes.union,routes.union.stop);
-  const stop=createBusStop(T,scene,kit,stopPose,floor);
+  const stop=createBusStop(T,scene,kit,stopPose,floor,canStand);
   const root=new T.Group();root.name='Campus street traffic';scene.add(root);
   let now=0,visit=-1,arrivedAt=Infinity;
   for(const [circuit,kind,phase,cruise,tint] of vehicles){

@@ -53,8 +53,9 @@
         <span><span class="brand-title">Rocky Top Walkabout</span><span class="brand-location">UNIVERSITY OF TENNESSEE, KNOXVILLE</span></span>
       </a>
       <nav class="top-actions" aria-label="Simulator tools">
+        <button class="tool-button" id="challenges-button" type="button" hidden>Challenges</button>
         <button class="tool-button" id="campus-sound" type="button" aria-label="Campus sound" aria-pressed="true" title="Mute campus sound"><span class="icon-sound" aria-hidden="true"></span><span id="sound-label">Sound on</span></button>
-        <button class="tool-button" id="map-button" type="button"><span class="icon-map" aria-hidden="true"></span><span>Map</span><kbd>M</kbd></button>
+        <button class="tool-button" id="map-button" type="button" aria-label="Campus map"><span class="icon-map" aria-hidden="true"></span><span>Map</span><kbd>M</kbd></button>
         <button class="tool-button" id="help-button" type="button"><span class="icon-help" aria-hidden="true">?</span><span>Controls</span></button>
       </nav>
     </header>
@@ -68,7 +69,10 @@
           <p class="eyebrow"><span class="rule"></span>KNOXVILLE, TENNESSEE</p>
           <h1>Explore<br><em>Rocky Top.</em></h1>
           <p><span id="intro-description">Explore Rocky Top as Davy Crockett.</span> <span class="keyboard-onboarding">Use the arrow keys to walk and turn.</span><span class="touch-onboarding">Use the stick to walk and turn.</span></p>
-          <button id="start-button" class="primary start-button" type="button" disabled><span class="play-icon" aria-hidden="true"></span> Start exploring</button>
+          <div class="intro-actions">
+            <button id="intro-challenges" class="primary start-button" type="button" hidden><span class="play-icon" aria-hidden="true"></span>Play a challenge</button>
+            <button id="start-button" class="primary start-button" type="button" disabled>Start exploring</button>
+          </div>
           <div class="guided-choices"><button id="intro-neyland" class="route-start" type="button" disabled>Walk Hodges to Neyland</button>
           <button id="intro-walk" class="route-start" type="button" disabled>Walk Hodges to Ayres</button></div>
         </div>
@@ -104,6 +108,11 @@
       </div>
       <button id="inspect-button" class="inspect-button" type="button" hidden><kbd>E</kbd><span></span></button>
       <div id="active-route" hidden><span><strong id="route-title">Hodges to Ayres</strong><span id="route-status"></span></span><button id="end-route" type="button" aria-label="End guided walk">×</button></div>
+      <button id="challenge-hud" type="button" aria-label="View active challenge" hidden>
+        <span class="challenge-hud-head"><span id="challenge-hud-title"></span><span id="challenge-hud-count"></span></span>
+        <strong id="challenge-next"></strong>
+        <span class="challenge-readings"><span id="challenge-bearing" aria-hidden="true">↑</span><span id="challenge-distance"></span><span id="challenge-clock" hidden></span></span>
+      </button>
       <div id="toast" class="toast" role="status" hidden></div>
       <div class="scene-bottom">
         <div class="location-label"><span class="location-dot"></span><div class="location-readout"><span id="area-label"><span id="place-name">The Hill</span><span id="elevation-label" hidden><span class="location-separator"> · </span><span id="elevation-value"></span></span></span><span id="sound-cue" hidden></span></div></div>
@@ -132,6 +141,17 @@
       <span class="status-place">KNOXVILLE, TN</span>
     </footer>
   </main>
+
+  <dialog id="challenge-dialog" aria-labelledby="challenge-heading">
+    <div class="dialog-head">
+      <div><p class="eyebrow">ROCKY TOP WALKABOUT</p><h2 id="challenge-heading">Campus challenges</h2></div>
+      <button class="close-button" type="button" aria-label="Close challenges">×</button>
+    </div>
+    <div id="challenge-result" role="status" hidden></div>
+    <div id="challenge-list"></div>
+    <details id="postcard-album" hidden><summary>Your postcards <span id="postcard-count"></span></summary><div id="postcard-prints"></div></details>
+    <div class="challenge-footer"><span id="challenge-total"></span><button id="restart-challenge" type="button" hidden>Restart</button><button id="leave-challenge" type="button" hidden>End challenge</button></div>
+  </dialog>
 
   <dialog id="map-dialog" aria-labelledby="map-heading">
     <div class="dialog-head">
@@ -182,6 +202,7 @@
       <button class="close-button" type="button" aria-label="Close field guide">×</button>
     </div>
     <div class="guide-body">
+      <figure id="fresh-postcard" class="postcard-print" hidden></figure>
       <p id="guide-description"></p>
       <div class="guide-fact"><p class="eyebrow">CAMPUS NOTE</p><p id="guide-fact"></p></div>
       <a class="source-link" id="guide-source" target="_blank" rel="noopener noreferrer"></a>
@@ -197,14 +218,14 @@
     <dl class="control-list keyboard-guide">
       <div><dt>Walk</dt><dd><kbd>↑</kbd> walks forward and <kbd>↓</kbd> backs up. <kbd>←</kbd> and <kbd>→</kbd> turn Davy, even while standing still. WASD works the same way.</dd></div>
       <div><dt>Run</dt><dd>Hold <kbd>Shift</kbd> while walking.</dd></div>
-      <div><dt>Bike / scooter</dt><dd><kbd>↑</kbd> accelerates, <kbd>←</kbd> / <kbd>→</kbd> steer, and <kbd>↓</kbd> or <kbd>Space</kbd> brakes. From a stop, press <kbd>↓</kbd> again to back up. Choose Walk to dismount.</dd></div>
+      <div><dt>Bike / scooter</dt><dd><kbd>↑</kbd> accelerates, <kbd>←</kbd> / <kbd>→</kbd> steer, and <kbd>↓</kbd> or <kbd>Space</kbd> brakes. From a stop, press <kbd>↓</kbd> again to back up. Ride across orange chevrons for a speed boost.</dd></div>
       <div><dt>Fly</dt><dd>Press <kbd>F</kbd> to take off or land. Use the arrows to change speed and steer. <kbd>Space</kbd> climbs, <kbd>Q</kbd> dives, <kbd>Shift</kbd> boosts and <kbd>R</kbd> rolls.</dd></div>
       <div><dt>Explore</dt><dd><kbd>M</kbd> opens the map, <kbd>E</kbd> inspects a nearby landmark and <kbd>?</kbd> opens these controls.</dd></div>
     </dl>
     <dl class="control-list touch-guide">
       <div><dt>Walk</dt><dd>Push the stick up to walk forward and pull down to back up. Push left or right to turn.</dd></div>
       <div><dt>Travel mode</dt><dd>Tap Walk, Bike, Scooter or Fly along the bottom of the scene.</dd></div>
-      <div><dt>Ride</dt><dd>Push forward to accelerate. Steer sideways and pull back to brake. To back up, let go at a stop and pull back again.</dd></div>
+      <div><dt>Ride</dt><dd>Push forward to accelerate. Steer sideways and pull back to brake. To back up, let go at a stop and pull back again. Ride across orange chevrons for a boost.</dd></div>
       <div><dt>Fly</dt><dd>Steer with the stick, push fully forward to boost, and use Climb, Dive or Roll. Tap Walk to land.</dd></div>
       <div><dt>Explore</dt><dd>Tap the minimap to travel or the landmark prompt to inspect.</dd></div>
     </dl>
