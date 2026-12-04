@@ -346,8 +346,10 @@ export function addNeylandExterior(THREE, scene) {
   const [sx,,sz]=panelPoint(0,0,-.48),[rx,,rz]=panelPoint(0,0,-.64);
   gateSign(sx,32.13,sz,tx,tz,4.24,1.06,'GATE 21','FIELD ENTRANCE','↑');
   gateSign(rx,32.13,rz,-tx,-tz,4.24,1.06,'EXIT 21','PHILLIP FULMER WAY','↑');
-  block('#59645d',-3.48,3.48,38.14,39.76,102.84,103.02);
-  gateSign(0,38.18,103.03,1,0,6.84,1.54,'FIELD ENTRY','WEST SIDELINE','↑');
+  // Project past the raised brick arch rings so the full sign reads from the plaza.
+  const westSignFront=mappedZ(101.6+.15)+.19;
+  block('#59645d',-3.48,3.48,38.14,39.76,102.84,westSignFront);
+  gateSign(0,38.18,westSignFront+.015,1,0,6.84,1.54,'FIELD ENTRY','WEST SIDELINE','↑');
   block('#59645d',-2.05,2.05,35.04,36.14,100.8,100.94);
   gateSign(0,35.07,100.79,-1,0,4.04,1.04,'WEST EXIT','PEYTON MANNING PASS','↑');
 
