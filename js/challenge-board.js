@@ -1,5 +1,6 @@
 import { challenges } from './campus-challenges.js';
-import { makePath, along, nearestOnSegment } from './campus-surfaces.js';
+import { makePath, along } from './campus-surfaces.js';
+import { createChallengeNavigation, nearestStation, routeFromStation } from './challenge-navigation.js';
 
 const photos = {
   'game-ball': './assets/challenge-game-ball.webp',
@@ -23,7 +24,7 @@ const deliveryReplies = {
 const postcardNames = {seal:'University Seal', pedbridge:'Pedestrian Bridge', ayres:'Ayres Hall'};
 const printKey = 'rocky-top-walkabout:postcard:';
 
-export function createChallengeBoard(game, { select, restart, leave }, storage) {
+export function createChallengeBoard(game, { select, restart, leave, canStand }, storage) {
   const get = id => document.getElementById(id);
   const dialog = get('challenge-dialog');
   const hud = get('challenge-hud');
@@ -100,11 +101,16 @@ export function createChallengeBoard(game, { select, restart, leave }, storage) 
     const action = document.createElement('span');
     action.className = 'challenge-card-action';
     const length = challenge.steps.reduce((total, step) => total + makePath({points:step.route}).length, 0);
-    const distance = Math.round(length / 10) * 10;
     const timing = document.createElement('span');
     timing.className = 'challenge-trip';
-    timing.textContent = challenge.timed ? distance + ' m · Timed ride'
-      : distance + ' m · About ' + Math.max(1,Math.round(length / (1.9 * 60))) + ' min on foot';
+    if (challenge.timed) {
+      const course = length - makePath({points:challenge.steps[0].route}).length;
+      timing.textContent = Math.round(course / 10) * 10 + ' m timed course · Reach the start at Andy Holt';
+    } else {
+      const afterFirst = length - makePath({points:challenge.steps[0].route}).length;
+      timing.textContent = Math.round(afterFirst / 10) * 10 + ' m from ' +
+        (challenge.steps[0].interaction ? 'pickup to delivery' : 'first to last postcard');
+    }
     copy.append(title, description, timing, action);
     button.append(art, copy);
     button.addEventListener('click', () => select(challenge));
@@ -147,43 +153,69 @@ export function createChallengeBoard(game, { select, restart, leave }, storage) 
     }
   }
 
-  function nearestStation(path, x, z) {
-    let closest;
-    for (const segment of path.segments) {
-      const hit = nearestOnSegment(segment, x, z);
-      if (!closest || hit.dist < closest.dist) closest = hit;
-    }
-    return closest;
-  }
-  let currentTarget, route, directions;
-  function track(pose) {
+  const approach = createChallengeNavigation(canStand);
+  let currentTarget, authored, directions, route, lastSearch;
+  function track(pose,mode) {
     const target = game.target;
     hud.hidden = !pose || !target;
-    if (hud.hidden) return;
+    if (hud.hidden) {
+      currentTarget = route = lastSearch = null;
+      return;
+    }
     const challenge = find(game.active.id);
+    const startLine = challenge.timed && game.active.step === 0;
+    const origin = [pose.x,pose.z];
     get('challenge-hud-title').textContent = challenge.title;
     get('challenge-hud-count').textContent = (game.active.step + 1) + '/' + challenge.steps.length;
     get('challenge-next').textContent = target.label;
     const cargo = get('challenge-cargo');
     cargo.hidden = !target.item || target.marker === 'pickup';
     if (!cargo.hidden) cargo.textContent = cargoNames[target.item];
+
     if (target !== currentTarget) {
       currentTarget = target;
-      route = makePath({points:target.route});
+      authored = makePath({points:target.route});
       directions = (target.directions ?? []).map(hint => ({
-        at:nearestStation(route,...hint.at).at, text:hint.text,
+        at:nearestStation(authored,...hint.at).at, text:hint.text,
       }));
+      route = lastSearch = null;
     }
-    // Follow the path around buildings and through the stadium gate. When a
-    // player takes a shortcut straight to the objective, point at the finish.
-    let aim = target, remaining = Math.hypot(target.x-pose.x, target.z-pose.z);
-    const closest = nearestStation(route, pose.x, pose.z);
-    const hint = directions.findLast(hint => hint.at <= (closest?.at ?? 0) + 2);
+    let closest = route && nearestStation(route,...origin);
+    const local = nearestStation(authored,...origin);
+    // A detour or switching challenges can put a player anywhere in town. Find
+    // a fresh approach on selection and when they stray from the current path.
+    if (!lastSearch || ((!closest || closest.dist > 14) &&
+        Math.hypot(origin[0]-lastSearch[0],origin[1]-lastSearch[1]) > 8)) {
+      lastSearch=origin;
+      const onCourse = challenge.timed && !startLine;
+      let points;
+      if (onCourse || (!startLine && local && local.dist < 4)) {
+        points = onCourse ? target.route : routeFromStation(authored,local.at);
+      } else {
+        points = approach(origin,target,startLine);
+      }
+      route = points.length > 1 ? makePath({points}) : null;
+      closest = route && nearestStation(route,...origin);
+    }
+
+    const direct = Math.hypot(target.x-pose.x, target.z-pose.z);
+    const hint = local?.dist < 13 && directions.findLast(hint => hint.at <= local.at + 2);
+    let text = hint?.text ?? '';
+    if (startLine) {
+      text = (mode === 'bike' || mode === 'scooter')
+        ? 'Cross the line on Andy Holt in the direction of the boost strips.'
+        : 'Reach the Andy Holt start line, then cross it on a bike or scooter.';
+    } else if (!route && direct > target.radius + 2) {
+      text = 'Head toward the marker. A mapped route will appear near a connected path.';
+    }
+    const landing = mode === 'fly' && direct < 18 && !challenge.timed;
+    if (landing) text = 'Switch to Walk to reach the marker on the ground.';
     const turn = get('challenge-turn');
-    turn.hidden = !hint || remaining < target.radius + 1;
-    if (!turn.hidden) turn.textContent = hint.text;
-    if (remaining > Math.max(target.radius, 9) && closest) {
-      aim = along(route, closest.at + (closest.dist > 10 ? 0 : 7));
+    turn.hidden = !text || (!startLine && !landing && direct < target.radius + 1);
+    if (!turn.hidden) turn.textContent = text;
+    let aim = target, remaining = direct;
+    if (closest && direct > target.radius && route.length > .01) {
+      aim = along(route, closest.at + (closest.dist > 8 ? 0 : 4));
       remaining = closest.dist + route.length - closest.at;
     }
     const angle = pose.yaw - Math.atan2(pose.x-aim.x, pose.z-aim.z);
@@ -217,5 +249,5 @@ export function createChallengeBoard(game, { select, restart, leave }, storage) 
     if (nextErrand) select(nextErrand);
     else get('challenges-button').click();
   });
-  return { dialog, prepare, track, capture, receipt, dismissReceipt };
+  return { dialog, prepare, track, capture, receipt, dismissReceipt, get route() { return route?.points; } };
 }

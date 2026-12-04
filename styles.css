@@ -427,6 +427,15 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
   font: 700 10px var(--mono);
 }
 .map-marker:hover, .map-marker.selected { color: #242019; background: var(--accent); }
+#map-lookup {
+  position:absolute; transform:translate(-50%,calc(-100% - 12px)); pointer-events:none;
+  max-width:70%; padding:5px 9px; border-radius:4px; background:#203832; color:#fff1d3;
+  font:650 12px/1.25 var(--mono); text-align:center;
+}
+#map-lookup::after {
+  content:''; position:absolute; top:100%; left:calc(50% - 4px);
+  border:4px solid transparent; border-top-color:#203832;
+}
 .map-instructions { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 11px 0 8px; color: var(--muted); font-size: 13px; }
 .map-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
 .guide-body { font-size: 16px; line-height: 1.5; }
@@ -646,6 +655,7 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 #challenge-dialog { width:min(560px,calc(100% - 22px)); padding:clamp(13px,3vw,24px); }
 #challenge-dialog .dialog-head { margin-bottom:17px; }
 #challenge-dialog .eyebrow { color:#ffb566; }
+.challenge-intro { margin:0 0 13px; color:var(--muted); font-size:14px; }
 #challenge-list { display:grid; gap:9px; }
 .challenge-card {
   display:grid; grid-template-columns:108px minmax(0,1fr); align-items:stretch; text-align:left;

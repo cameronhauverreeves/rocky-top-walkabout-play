@@ -23,6 +23,7 @@ import { drawMap, mapPoint } from './campus-map.js';
 import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
 import {challenges,createChallenges} from './campus-challenges.js';
+import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
 import {createChallengeMarker} from './challenge-marker.js';
 import {createChallengeBoard} from './challenge-board.js';
 import {addRideBoosts} from './ride-boosts.js';
@@ -88,8 +89,11 @@ let traveler, followCamera, flight, traffic, rideBoosts;
 const encounters=createScooterEncounters();
 let challengeStorage;
 try { challengeStorage = window.localStorage; } catch {}
+let tabStorage;
+try { tabStorage = window.sessionStorage; } catch {}
 const challengeGame = createChallenges(challengeStorage);
 const challengeBoard = createChallengeBoard(challengeGame, {
+  canStand:(x,z,y) => campus?.canStand(x,z,y) ?? true,
   select: challenge => playChallenge(challenge),
   restart: challenge => playChallenge(challenge, true),
   leave: () => {
@@ -673,7 +677,6 @@ function setTravelMode(mode) {
     resetTraveler();
   }
   if (mode === 'fly') {
-    pauseChallenge();
     if(guided)stopGuidedWalk();
     const speed = Math.max(0,traveler.motion.speed);
     flight.launch(player,{speed,yaw:traveler.motion.yaw});
@@ -746,10 +749,15 @@ function flyOverDestination(){
 }
 
 function jumpTo(id) {
-  pauseChallenge();
-  stopGuidedWalk();
   const target = landmarks.find((item) => item.id === id);
   if (!target) return;
+  if (challengeRunning) {
+    selected = id;
+    locateOnMap(target.x,target.z,target.title);
+    return;
+  }
+  pauseChallenge();
+  stopGuidedWalk();
   if (mapDialog.open) mapDialog.close();
   selected = id;
   if (!renderer) {
@@ -904,14 +912,36 @@ function refreshHud() {
       button.classList.toggle('selected', id === selected);
       button.classList.toggle('visited', visited.has(id));
       status.textContent = visited.has(id) ? '✓' : id === selected ? '•' : '';
-      button.setAttribute('aria-label', (renderer ? 'Go to ' : 'Read about ') + guides[id].title + (visited.has(id) ? ', explored' : ''));
+      const action = challengeRunning ? 'Locate on map: ' : renderer ? 'Go to ' : 'Read about ';
+      button.title = action + guides[id].title;
+      button.setAttribute('aria-label', button.title + (visited.has(id) ? ', explored' : ''));
     }
   }
 }
 
+let mapLookup;
+function locateOnMap(x,z,title) {
+  mapLookup = {x,z,title};
+  Object.assign(fullMapView, {cx:x,cz:z,zoom:Math.max(3,fullMapView.zoom)});
+  showPanel(mapDialog);
+}
+
+function syncChallengeTravel() {
+  get('map-travel-actions').hidden = challengeRunning;
+  get('home-button').hidden = challengeRunning;
+  const quarry = get('building-select').querySelector('option[value="quarry-trail"]');
+  if (quarry) quarry.disabled = challengeRunning;
+  get('map-instructions-text').textContent = challengeRunning
+    ? 'The flag marks your objective. Select a building or landmark to locate it on the map.'
+    : 'Choose a landmark to jump to its viewpoint.';
+  get('map-list').setAttribute('aria-label',challengeRunning ? 'Locate a landmark' : 'Fast travel destinations');
+  get('map-lookup').hidden = true;
+  mapLookup = null;
+}
+
 function refreshMaps() {
   const objective = challengeRunning ? challengeGame.target : null;
-  const route=objective?.route ?? (trailDestination?(atQuarry?quarryLocalTrail:trailPoints):guided?.points);
+  const route=objective ? challengeBoard.route : (trailDestination?(atQuarry?quarryLocalTrail:trailPoints):guided?.points);
   const regional=!district&&Boolean(trailDestination||player.x>1100||player.z>800);
   if(regional!==Boolean(fullMapView.regional)){
     fullMapView.regional=regional;
@@ -920,6 +950,14 @@ function refreshMaps() {
   drawMap(miniCanvas, landmarks, player, visited, selected, { district:district?.map, flying, regional, route, objective });
   if (!mapDialog.open) return;
   drawMap(mapCanvas, landmarks, player, visited, selected, { ...fullMapView, aerial: mapAerial, route, objective });
+  if (mapLookup) {
+    const {x,y} = mapPoint(mapCanvas,landmarks,mapLookup.x,mapLookup.z,fullMapView);
+    const pin = get('map-lookup');
+    pin.hidden = false;
+    pin.textContent = mapLookup.title;
+    pin.style.left = x + 'px';
+    pin.style.top = y + 'px';
+  }
   const positions=landmarks.map(stop=>mapPoint(mapCanvas, landmarks, stop.x, stop.z, fullMapView));
   district?.map.spaceMarkers(positions);
   for (const [i,stop] of landmarks.entries()) {
@@ -929,6 +967,7 @@ function refreshMaps() {
     button.style.left = x + 'px';
     button.style.top = y + 'px';
     button.classList.toggle('selected', selected === stop.id);
+    button.setAttribute('aria-label',(challengeRunning ? 'Locate on map: ' : renderer ? 'Go to ' : 'Read about ') + stop.title);
   }
 }
 
@@ -948,20 +987,12 @@ function playChallenge(challenge, restart = false) {
   }
   if (!resume) challengeGame.start(challenge.id, !restart);
   stopGuidedWalk();
-  flying = false;
-  riding = challenge.startMode === 'scooter';
-  if (riding) rideType = 'scooter';
-  const previous = challenge.steps[challengeGame.active.step - 1];
-  const route = challengeGame.target.route;
-  const lookAhead = previous && route.find(([x,z]) => Math.hypot(x-previous.x,z-previous.z) > 1.5);
-  arriveAtRouteStart(previous ? [[previous.x,previous.z],lookAhead ?? [challengeGame.target.x, challengeGame.target.z]]
-    : [challenge.start,challenge.lookAt]);
-  updateMode();
   challengeRunning = true;
+  syncChallengeTravel();
   lastChallengeTick = undefined;
   start(false);
   drawChallengeMarker(performance.now());
-  challengeBoard.track(player);
+  challengeBoard.track(player,travelMode());
   refreshMaps();
   renderFrame();
   canvas.focus({preventScroll:true});
@@ -971,6 +1002,7 @@ function pauseChallenge() {
   dismissDelivery();
   if (!challengeRunning) return;
   challengeRunning = false;
+  syncChallengeTravel();
   challengeGame.interrupt();
   markerTarget = null;
   challengeMarker.update(null);
@@ -1023,6 +1055,7 @@ function handleChallengeEvent(event, completedTarget) {
     const cameraOffset = angleDifference(subjectYaw,player.yaw) < 0 ? -.5 : .5;
     delivery = {event,target:completedTarget,time:0,duration,animating:true,cameraOffset};
     challengeRunning = false;
+    syncChallengeTravel();
     lastChallengeTick = undefined;
     challengeBoard.track(null);
   } else if (event.type === 'complete') {
@@ -1031,7 +1064,7 @@ function handleChallengeEvent(event, completedTarget) {
   } else {
     announce(event.label);
     drawChallengeMarker(performance.now());
-    challengeBoard.track(player);
+    challengeBoard.track(player,travelMode());
   }
   refreshHud();
   refreshMaps();
@@ -1046,11 +1079,47 @@ function updateChallenge(now) {
     mode:flying?'fly':riding?rideType:'walk',dt}));
   if (!challengeRunning) return;
   drawChallengeMarker(now);
-  if (now - lastMap > 80) challengeBoard.track(player);
+  if (now - lastMap > 80) challengeBoard.track(player,travelMode());
 }
 
+function travelMode() {
+  return flying ? 'fly' : riding ? rideType : 'walk';
+}
 function interactionPose() {
-  return {x:player.x,z:player.z,y:player.floorY,mode:flying?'fly':riding?rideType:'walk'};
+  return {x:player.x,z:player.z,y:player.floorY,mode:travelMode()};
+}
+
+function saveActiveJourney() {
+  if (!campus || district || leavingDistrict) return;
+  const {x,z,floorY,yaw,pitch,altitude} = player;
+  const heading = flying ? flight.state.yaw : traveler.motion.yaw;
+  saveChallengeLocation(tabStorage,location.href,challengeRunning ? challengeGame.active : null,
+    {x,z,floorY,yaw,pitch,heading,altitude,mode:travelMode()});
+}
+
+function restoreActiveJourney() {
+  const pose = takeChallengeLocation(tabStorage,location.href,challengeGame.active,
+    performance.getEntriesByType('navigation')[0]?.type);
+  if (!campus || district || !pose) return false;
+  const {x,z,floorY,yaw,pitch,heading,altitude,mode} = pose;
+  const {minX,maxX,minZ,maxZ} = campus.bounds;
+  if (x<minX || x>maxX || z<minZ || z>maxZ || crossesDistrict(false,x,z)) return false;
+  Object.assign(player,{x,z,yaw:heading,pitch,floorY,altitude});
+  resetTraveler();
+  flying = mode === 'fly';
+  riding = mode === 'scooter' || mode === 'bike';
+  if (riding) rideType = mode;
+  if (flying) flight.launch(player,{y:campus.groundHeight(x,z)+altitude,yaw:heading,hover:true});
+  else {
+    const support = campus.surfaceHeight(x,z,floorY);
+    if (floorY > support + .12) startDrop(player);
+    else player.floorY = support;
+  }
+  eyeFloor = player.floorY;
+  player.yaw = yaw;
+  updateMode();
+  playChallenge(challenges.find(activity => activity.id === challengeGame.active.id));
+  return true;
 }
 function nearbyExchange() {
   const target = challengeRunning && challengeGame.target;
@@ -1228,6 +1297,13 @@ for(const b of campusFootprints.filter(b=>buildingName(b)&&exteriorProfiles[b.id
   link.target='_blank';link.rel='noopener noreferrer';li.append(link);referenceList.append(li);
 }
 function visitBuilding(id, entrance) {
+  if (challengeRunning) {
+    const pin = id === 'neyland-west' ? westTowerPoint(-14) : id === 'union-bus' ? [121,-101] : null;
+    const entry = pin ? {x:pin[0], z:pin[1]} : directory.find(row => row.id === id);
+    if (entry) locateOnMap(entry.x,entry.z,get('building-select').selectedOptions[0].textContent);
+    get('building-select').value = '';
+    return;
+  }
   if(id==='neyland-west'&&!district&&campus){
     const [x,z]=westTowerPoint(-14),[lookX,lookZ]=westTowerPoint(4);
     arriveAtBuilding({x,z,lookX,lookZ,pitch:.07},'Neyland Stadium · West entrance');
@@ -1535,10 +1611,10 @@ window.addEventListener('blur', () => {flightPaused=true; releaseControls();});
 window.addEventListener('focus', () => {flightPaused=false;});
 document.addEventListener('visibilitychange', () => {
   lastChallengeTick = undefined;
-  if (document.hidden) releaseControls();
+  if (document.hidden) { saveActiveJourney(); releaseControls(); }
   syncSoundPause();
 });
-window.addEventListener('pagehide', () => audio.setPaused(true));
+window.addEventListener('pagehide', () => { saveActiveJourney(); audio.setPaused(true); });
 window.addEventListener('pageshow', syncSoundPause);
 
 function updateStick(event) {
@@ -1599,7 +1675,8 @@ export async function startGame(showStage) {
   get('sound-settings').hidden = soundButton.hidden;
   if(atQuarry)get('map-regional-route').innerHTML='Travel to UT campus <span>Start at the Cherokee Trail entrance</span>';
   const linkedErrand = challenges.find(c => c.id === arrival.searchParams.get('errand') && c.steps.some(s => s.marker === 'handoff'));
-  if(resumeCrossing()){ /* The boundary crossing restored the traveler. */ }
+  if(restoreActiveJourney()){ /* The tab reloaded during a challenge. */ }
+  else if(resumeCrossing()){ /* The boundary crossing restored the traveler. */ }
   else if(district && campus){
     const query=new URLSearchParams(location.search),stop=query.get('stop');
     const building=district.directory.find(b=>String(b.number)===query.get('building'));
