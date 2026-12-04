@@ -9,8 +9,8 @@ export const guides = {
   },
   neyland: {
     title: 'Neyland Stadium',
-    area: 'West side of Neyland',
-    description: 'Look down Peyton Manning Pass for the curved silver Neyland Stadium sign above the west entrance. Follow Phillip Fulmer Way north along the stadium to the brick arches at Gate 21.',
+    area: 'Neyland Stadium',
+    description: 'From Phillip Fulmer Way, cross the brick plaza and follow the Field Entrance sign through Gate 21. If you’re coming down Peyton Manning Pass, walk under the big Neyland Stadium sign to reach the west sideline.',
     fact: 'When Tennessee football played here for the first time in 1921, a single grandstand on the west sideline held 3,200 spectators.',
     source: 'https://utsports.com/facilities/neylandstadium/54',
     sourceLabel: 'Tennessee Athletics · Stadium History',

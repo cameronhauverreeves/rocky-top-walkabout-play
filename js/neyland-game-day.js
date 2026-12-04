@@ -167,9 +167,11 @@ function dressField(hw){
     const shirt=side<0?'#e77815':'#e9e8df',pants=side<0?'#f7f4e9':'#6d4440',helmet=side<0?'#f5f3e9':'#702e36',yaw=side<0?Math.PI/2:-Math.PI/2;
     for(let j=0;j<37;j++){
       const row=j%3,x=-26.1+(j%13)*4.14+(rand()-.5)*1.5,z=side*(28.4+row*.8+rand()*.9);
-      person(x,z,j%7===0?'#575c58':shirt,pants,j%7?helmet:null,yaw+(rand()-.5)*.75,0);
+      // Leave both sides of the west tunnel clear for people entering midfield.
+      const standingX=side<0&&Math.abs(x)<3?x-28:x;
+      person(standingX,z,j%7===0?'#575c58':shirt,pants,j%7?helmet:null,yaw+(rand()-.5)*.75,0);
     }
-    for(const x of [-20,-11,-2,7,16]){
+    for(const x of [-20,-11,side<0?-5.1:-2,7,16]){
       box([x,.60,side*32.2],[5.3,.115,.6],steel);box([x,.96,side*32.48],[5.3,.56,.10],'#9da5a2');
       for(const s of [-1.64,1.64])box([x+s,.34,side*32.2],[.13,.5,.55],'#575d5b');
     }

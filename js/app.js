@@ -9,6 +9,7 @@ import { exteriorProfiles,buildingName } from './campus-profiles.js';
 import { roofHeights } from './roof-heights.js';
 import { canopy } from './canopy.js';
 import { neylandWalk } from './neyland-walk.js';
+import { westTowerPoint } from './neyland-entry.js';
 import * as hardscapeSurvey from './hardscape-survey.js';
 import * as streetSurvey from './campus-street-survey.js';
 import * as medianSurvey from './campus-street-medians.js';
@@ -184,7 +185,8 @@ const walks = {
     [232,'Follow the curve downhill through Blueberry Falls'],[245,'Descend the concrete steps'],
     [268,'Continue past the Student Union toward Fulmer Way'],[292,'Turn right toward the marked crossing'],
     [304,'Cross Phillip Fulmer Way'],[330,'Follow the plaza sidewalk toward the stadium'],
-    [Infinity,'Cross the forecourt toward the Gate 21 arches']] },
+    [381,'Cross the plaza toward the Gate 21 arches'],[398,'Walk through the open arch'],
+    [Infinity,'Follow the passage down to the field']] },
 };
 for (const walk of Object.values(walks)) {
   walk.distance = [0];
@@ -1036,6 +1038,11 @@ for(const b of campusFootprints.filter(b=>buildingName(b)&&exteriorProfiles[b.id
   link.target='_blank';link.rel='noopener noreferrer';li.append(link);referenceList.append(li);
 }
 function visitBuilding(id, entrance) {
+  if(id==='neyland-west'&&!district&&campus){
+    const [x,z]=westTowerPoint(-14),[lookX,lookZ]=westTowerPoint(4);
+    arriveAtBuilding({x,z,lookX,lookZ,pitch:.07},'Neyland Stadium · West entrance');
+    return;
+  }
   if(id==='union-bus'&&!district&&campus){
     arriveAtBuilding({x:121,z:-101,lookX:111.64,lookZ:-101.88,pitch:-.08},'Volunteer Boulevard · Middle Drive bus stop');
     return;
@@ -1048,6 +1055,11 @@ function visitBuilding(id, entrance) {
   }
   const entry = directory.find(row => row.id === id);
   if (!entry || !campus) return;
+  if (entry.name === 'Neyland Stadium') {
+    get('building-select').value = '';
+    jumpTo('neyland');
+    return;
+  }
   const view = buildingView(entry, campus.canStand, entrance);
   if (!view) return;
   let message = entry.name;
@@ -1358,7 +1370,11 @@ export async function startGame(showStage) {
     Object.assign(fullMapView,region.mapCenter,{district:region.map});
     region.configureInterface();
   }
-  const entries = district ? district.directory : [...directory,{id:'union-bus',name:'Bus stop · Volunteer Boulevard at Middle Drive'},{id:'quarry-trail',name:'Quarry Trail apartments (off campus)'}].sort((a,b)=>a.name.localeCompare(b.name));
+  const entries = district ? district.directory : [...directory,
+    {id:'neyland-west',name:'Neyland Stadium · West entrance'},
+    {id:'union-bus',name:'Bus stop · Volunteer Boulevard at Middle Drive'},
+    {id:'quarry-trail',name:'Quarry Trail apartments (off campus)'}
+  ].sort((a,b)=>a.name.localeCompare(b.name));
   for(const entry of entries)get('building-select').add(new Option(entry.name,entry.id));
   visited=readProgress();
   refreshSoundButton();
@@ -1377,6 +1393,8 @@ export async function startGame(showStage) {
     if(query.get('mode')==='scooter')setTravelMode('scooter');
   }
   else if(initialView==='neyland')flyOverDestination();
+  else if(campus && initialView==='gate-21')jumpTo('neyland');
+  else if(campus && initialView==='neyland-west')visitBuilding('neyland-west');
   else if(campus && ['hodges','seal','tailgate'].includes(initialView))jumpTo(initialView);
   else if(campus && initialView==='bus')visitBuilding('union-bus');
   else if(campus && initialView==='hper')visitBuilding(hperId);

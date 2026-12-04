@@ -1,3 +1,4 @@
+import {addStadiumPassages,gate21Point,gate21Spawn,stadiumEntrySurface,stadiumEntrySideWall,stadiumEntryTerrainCeiling,stadiumPassageCeiling} from './neyland-entry.js';
 import { addWestRoadBridge } from './west-road-bridges.js';
 import { westDeckWays } from './west-deck-levels.js';
 import { addCampusStreets, campusStreetIds, streetWalkCuts } from './campus-streets.js';
@@ -83,8 +84,8 @@ export const landmarks=[
   {...named('hodges','John C. Hodges Library',[14,-117],[100.73,-117.82],'Volunteer Boulevard'),
     lookX:52,lookZ:-125.5,pitch:.25,inspectAt:[[22.32,-56.86],[68.48,-106.01]]},
   named('torch','The Torchbearer',[torch.x,torch.z],[torch.x+5,torch.z+7],'Circle Park'),
-  {...named('neyland','Neyland Stadium',[fieldFrame.x,fieldFrame.z],[315.2,-17.3],'Peyton Manning Pass'),
-    lookX:370.1,lookZ:-50.1,pitch:.22,inspectAt:[[304,-164.2],[334,-151],[353,-34]]},
+  {...named('neyland','Neyland Stadium',gate21Point(0),gate21Spawn,'Gate 21 Plaza'),
+    lookX:gate21Point(18)[0],lookZ:gate21Point(18)[1],pitch:.06,inspectAt:[[304,-164.2],[334,-151],[353,-34]]},
   {...named('river','Tennessee River',[870,-302],[862.5,-308.32],'Vol Navy docks'),
     lookX:888,lookZ:-332,pitch:.03,inspectAt:[[884.79,-347.24],[598,56.26]]},
   named('hillsteps','The Hill steps',stepLine.points[6],lower,'The Hill'),
@@ -215,7 +216,7 @@ function* addGround(THREE,scene,height,surfaces,approach,union,stadium,coverage,
   // Build the same stations along shared tile edges wherever a focus crosses one.
   const [cx,cz]=approach.center;
   const regions=[[-57,-491,23,-389],[304,-441,413,-361],[cx-22,cz-22,cx+22,cz+22],[237,-349,324,-271],
-    [111,-392,184,-293],[128,-220,217,-129],[238,-252,299,-194],[343,-55,399,17]];
+    [111,-392,184,-293],[128,-220,217,-129],[238,-252,299,-194],[343,-55,399,17],[326,-164,402,-124],[363,-94,428,-45]];
   function stations(start,end,axis,regions,surveyZones) {
     const coords=[];
     for(let v=start;v<end;v+=baseSize){
@@ -248,7 +249,7 @@ function* addGround(THREE,scene,height,surfaces,approach,union,stadium,coverage,
         }
         const playingSurface=fieldSurface(x,z);
         if(playingSurface!==undefined)y=Math.min(y,playingSurface-.15);
-        y=Math.min(y,hardscape.terrainCeiling(x,z),districtStreet.terrainCeiling(x,z));
+        y=Math.min(y,hardscape.terrainCeiling(x,z),districtStreet.terrainCeiling(x,z),stadiumEntryTerrainCeiling(x,z));
         if(detailed)y=Math.min(y,approach.terrainCeiling(x,z),union.terrainCeiling(x,z),stadium.terrainCeiling(x,z),hill.terrainCeiling(x,z),activeCampusCeiling(x,z));
         if(stairGrid.get(x,z).length) for(const hit of surfaces.hits(x,z,3.7)) {
           const west=westFlights.has(hit.path.id)||westLandings.has(hit.path.id);
@@ -591,6 +592,7 @@ export function* campusBuildSteps(THREE,scene){
   yield* installModels(THREE,scene);
   yield [75, 'Raising the stadium gates'];
   const inNeylandFacade=addNeylandExterior(THREE,scene);
+  addStadiumPassages(THREE,scene);
   const buildingsAt=polygonGrid(buildings.filter(b=>!openAtGrade(b)&&b.id!=='w1313509601')),waterAt=polygonGrid(waters);
   yield [76, 'Planting the campus trees'];
   drawFurniture(THREE,scene,survey);
@@ -620,6 +622,8 @@ export function* campusBuildSteps(THREE,scene){
     if(gymAccess!==undefined)return gymAccess && !badminton.blocked(x,z);
     if(henleyWalkY(x,z,prev)!==undefined)return true;
     if(x<bounds.minX+.5||x>bounds.maxX-.5||z<bounds.minZ+.5||z>bounds.maxZ-.5)return false;
+    if(stadiumEntrySideWall(x,z,prev))return false;
+    if(stadiumEntrySurface(x,z)!==undefined)return !inNeylandFacade(x,z);
     if(neylandGrounds.blocked(x,z)||streetPoleBlocked(x,z,prev)||sealPlaza.blocked(x,z,prev))return false;
     if(neylandGrounds.surface(x,z)!==undefined)return true;
     const entry=heslerEntryContact(x,z,prev);
@@ -648,7 +652,7 @@ export function* campusBuildSteps(THREE,scene){
     if(gymFloor!==undefined)return gymFloor;
     const bridge=westBridge.height(x,z,previousY)??henleyWalkY(x,z,previousY);
     if(bridge!==undefined)return bridge;
-    const stadiumFloor=neylandGrounds.surface(x,z)??neylandRampSurface(x,z,previousY)??fieldSurface(x,z);
+    const stadiumFloor=stadiumEntrySurface(x,z)??neylandGrounds.surface(x,z)??neylandRampSurface(x,z,previousY)??fieldSurface(x,z);
     if(stadiumFloor!==undefined)return stadiumFloor;
     if(hodgesPorchIsOpen(x,z))return 42.06;
     const upper=hill.surfaceHeight(x,z)??pedGeographySurface(x,z)??pedBusinessSurfaceHeight(x,z)??approach.stairHeight(x,z)??pedWalk.surface(x,z,previousY);
@@ -692,7 +696,7 @@ export function* campusBuildSteps(THREE,scene){
       hardscape.roads.height(x,z), batch.raisedLawn.height(x,z), batch.treads.height(x,z),
       access.surface(x,z), robinson.surface(x,z), hper.surface(x,z),
       westBridge.height(x,z), henleyWalkY(x,z), network.deckBelow(x,z,ceiling), heslerEntryContact(x,z,fromY)?.floor,
-      neylandGrounds.surface(x,z), neylandRampSurface(x,z,undefined,ceiling), fieldSurface(x,z),
+      stadiumEntrySurface(x,z), neylandGrounds.surface(x,z), neylandRampSurface(x,z,undefined,ceiling), fieldSurface(x,z),
       hodgesPorchIsOpen(x,z)?42.06:undefined, hill.surfaceHeight(x,z), pedGeographySurface(x,z),
       pedBusinessSurfaceHeight(x,z), approach.stairHeight(x,z), pedWalk.surface(x,z),
       unionLandscape.surface(x,z), stadiumLandscape.surface(x,z), student.studentSurface(x,z,undefined,ceiling)
@@ -702,6 +706,7 @@ export function* campusBuildSteps(THREE,scene){
     return highest;
   }
   function bikeSurface(x,z,floorY){
+    if(stadiumEntrySurface(x,z)!==undefined)return 'paved';
     if(robinson.surface(x,z)!==undefined)return 'paved';
     if(hper.surface(x,z)!==undefined)return 'paved';
     // Test constructed surfaces at wheel height before sampling the ground map
@@ -739,6 +744,6 @@ export function* campusBuildSteps(THREE,scene){
     birdPerches:planting.trees.map(([x,z,h,,,,base])=>({x,y:base+h*.68,z})),
     inHperGym:hper.inGym, inRobinsonLobby:robinson.inLobby,
     nearDeskSign:(x,z)=>robinson.inLobby(x,z) && Math.hypot(x-reception.signCenter.x,z-reception.signCenter.z)<5.2,
-    flightCeiling:(x,z)=>robinson.ceiling(x,z)??hper.ceiling(x,z),
+    flightCeiling:(x,z)=>robinson.ceiling(x,z)??hper.ceiling(x,z)??stadiumPassageCeiling(x,z),
     isWalkable:(x,z)=>canStand(x,z,undefined),colliders:[],update:badminton.update};
 }

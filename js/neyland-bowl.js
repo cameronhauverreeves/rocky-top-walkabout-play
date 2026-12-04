@@ -1,3 +1,4 @@
+import {stadiumEntryFaces,inStadiumEntryCut} from './neyland-entry.js';
 // Section bearings, row counts and deck profiles adapted from Stadium Seating Charts'
 // CC BY 4.0 USGS lidar reconstruction: https://stadiumseatingcharts.com/neyland-stadium/data/
 // License: https://creativecommons.org/licenses/by/4.0/
@@ -117,9 +118,12 @@ function seatingMesh(THREE){
   const positions=[],colors=[],indices=[],cache=new Map();
   const color=hex=>{if(!cache.has(hex))cache.set(hex,new THREE.Color(hex));return cache.get(hex);};
   function quad(a,b,c,d,hex){
-    const i=positions.length/3,ink=color(hex);
-    for(const p of [a,b,c,d]){positions.push(-p[0],p[1],-p[2]);colors.push(ink.r*255,ink.g*255,ink.b*255);}
-    indices.push(i,i+1,i+2,i,i+2,i+3);
+    const face=[a,b,c,d],ink=color(hex);
+    for(const polygon of stadiumEntryFaces(face,22)??[face]){
+      const i=positions.length/3;
+      for(const p of polygon){positions.push(-p[0],p[1],-p[2]);colors.push(ink.r*255,ink.g*255,ink.b*255);}
+      for(let j=1;j<polygon.length-1;j++)indices.push(i,i+j,i+j+1);
+    }
   }
   // Tubular rail or rectangular beam with a stable four-sided cross-section.
   function rail(a,b,r,hex){
@@ -269,6 +273,7 @@ function spectators(THREE,root){
   const skins=palette(['#cd9a77','#bf8a6c','#a97652','#8d624a','#674338','#dbab86','#c18865','#e7b78d']);
   const buckets=new Map(),choose=list=>list[Math.floor(random()*list.length)];
   function place(pos,s,up,orange,shade){
+    if(!up&&inStadiumEntryCut(pos[0],pos[1],pos[2],22,.55))return;
     const index=(Math.floor((s+32)%32/2))+(up?16:0);
     let b=buckets.get(index);
     if(!b){b={xyz:[],pose:[],shirts:[],skins:[]};buckets.set(index,b);}

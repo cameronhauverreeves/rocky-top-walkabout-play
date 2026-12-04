@@ -1,3 +1,4 @@
+import {stadiumEntryFaces} from './neyland-entry.js';
 // The frame uses the two sidelines and end lines of Shields–Watkins Field.
 // Elevations and outlines of the canopies, skyboxes and ramps were checked
 // against 2016 USGS first returns, 2025 NAIP and Tennessee Athletics' gate plan.
@@ -72,10 +73,12 @@ function structureDrawing(THREE,root){
   function quad(color,a,b,c,d,kind='structure'){
     let g=groups.get(kind);if(!g){g={p:[],c:[],i:[]};groups.set(kind,g);}
     let ink=colors.get(color);if(!ink){ink=new THREE.Color(color);colors.set(color,ink);}
-    const i=g.p.length/3;
-    // Rotate the surveying chart into the stadium group's north/east axes.
-    for(const v of [a,b,c,d]){g.p.push(-v[0],v[1]-22,-v[2]);g.c.push(ink.r,ink.g,ink.b);}
-    g.i.push(i,i+1,i+2,i,i+2,i+3);
+    const face=[a,b,c,d];
+    for(const polygon of stadiumEntryFaces(face,0)??[face]){
+      const i=g.p.length/3;
+      for(const v of polygon){g.p.push(-v[0],v[1]-22,-v[2]);g.c.push(ink.r,ink.g,ink.b);}
+      for(let j=1;j<polygon.length-1;j++)g.i.push(i,i+j,i+j+1);
+    }
   }
   function prism(color,a,b,kind='structure'){
     quad(color,...a,kind);quad(color,b[3],b[2],b[1],b[0],kind);

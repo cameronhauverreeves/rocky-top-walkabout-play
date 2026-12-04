@@ -1,4 +1,5 @@
 import { groundHeight } from './elevation.js';
+import {stadiumEntryFaces} from './neyland-entry.js';
 
 // Meter-scale local axes follow the field. West Tower faces Peyton Manning Pass;
 // the freestanding Gate 21 arcade and grandstand rim have separate surveyed outlines.
@@ -14,6 +15,7 @@ export function addNeylandExterior(THREE, scene) {
   const obstacles = [];
   const brick = 'brick:#ffffff';
   const glazing = ['glass:#40585a','glass:#3b5456','glass:#465c5c','glass:#405554','glass:#374f52'];
+  let cutStadiumFrame=false;
 
   function addTriangle(key,a,b,c) {
     const [kind,tint] = key.startsWith('#') ? ['solid',key] : key.split(':');
@@ -32,6 +34,13 @@ export function addNeylandExterior(THREE, scene) {
     }
   }
   function quad(key,a,b,c,d) {
+    // Thread the same opening through the lower stadium piers, grilles and
+    // steelwork as the passage through the seating bowl.
+    const faces=cutStadiumFrame&&stadiumEntryFaces([a,b,c,d],0);
+    if(faces){
+      for(const face of faces)for(let i=2;i<face.length;i++)addTriangle(key,face[0],face[i-1],face[i]);
+      return;
+    }
     addTriangle(key,a,b,d);addTriangle(key,b,c,d);
   }
   function prism(key,front,back) {
@@ -54,12 +63,12 @@ export function addNeylandExterior(THREE, scene) {
     prism(key,corners(start),corners(end));
   }
 
-  function arcadeBay(a,b,base,top,openingDepth,plaza,terminal=false) {
+  function arcadeBay(a,b,base,top,openingDepth,plaza,terminal=false,open=plaza) {
     const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz),nx=-dz/length,nz=dx/length;
     const at=(u,y,depth=0)=>[a[0]+dx*u+nx*depth,y,a[1]+dz*u+nz*depth];
     const face=(u0,u1,y0,y1,z)=>[at(u0,y0,z),at(u1,y0,z),at(u1,y1,z),at(u0,y1,z)];
     const wall=(key,u0,u1,y0,y1,front,back)=>prism(key,face(u0,u1,y0,y1,front),face(u0,u1,y0,y1,back));
-    const height=top-base,half=terminal?.277:plaza?.34:.31;
+    const height=top-base,half=terminal?.277:plaza?.34:open?.40:.31;
     const left=.5-half,right=.5+half, spring=base+height*(plaza?.48:.48), radius=length*half;
     const rise=plaza?radius:radius*.94, back=-openingDepth;
     const arch=(theta,out,z)=>at(.5+Math.cos(theta)*(half+out/length),spring+Math.sin(theta)*(rise+out),z);
@@ -117,21 +126,39 @@ export function addNeylandExterior(THREE, scene) {
         }
       }
     }
-    // Doors and gates sit inside the deep opening. The upper half is open to the concourse.
     const gateZ=back+.22,gateTop=spring+.18;
-    if(!plaza) wall('#303b3a',left,right,base,gateTop,gateZ-.09,gateZ-.15);
-    for(let j=0;j<=14;j++){
-      const u=left+(right-left)*j/14;
-      wall(j===7?'#313938':'#48504a',u-.028/length,u+.028/length,base,gateTop,gateZ+.035,gateZ-.02);
+    if(open){
+      // Game-day leaves are swung back against the inside of each brick pier.
+      const leafTop=base+3.25, leafLength=(right-left)*length/2;
+      for(const hinge of [left+.055/length,right-.055/length]){
+        const near=-.12,far=near-leafLength;
+        for(const y of [base+.29,base+1.24,leafTop-.08])
+          wall('#454c47',hinge-.035/length,hinge+.035/length,y,y+.08,near,far);
+        for(let j=0;j<=8;j++){
+          const z=near-leafLength*j/8;
+          wall('#39433e',hinge-.025/length,hinge+.025/length,base+.18,leafTop,z+.025,z-.025);
+        }
+      }
+    }else{
+      wall('#303b3a',left,right,base,gateTop,gateZ-.09,gateZ-.15);
+      for(let j=0;j<=14;j++){
+        const u=left+(right-left)*j/14;
+        wall(j===7?'#313938':'#48504a',u-.028/length,u+.028/length,base,gateTop,gateZ+.035,gateZ-.02);
+      }
+      for(const y of [base+.26,base+1.12,gateTop-.14])wall('#48514c',left,right,y,y+.085,gateZ+.06,gateZ-.04);
+      for(const u of [.48,.51])wall('#8c8f82',u,u+.018,base+.95,base+1.07,gateZ+.135,gateZ);
     }
-    for(const y of [base+.26,base+1.12,gateTop-.14])wall('#48514c',left,right,y,y+.085,gateZ+.06,gateZ-.04);
-    for(const u of [.48,.51])wall('#8c8f82',u,u+.018,base+.95,base+1.07,gateZ+.135,gateZ);
-    obstacles.push({a,b,nx,nz,length,left,right,gateInset:-gateZ,depth:openingDepth});
+    obstacles.push({a,b,nx,nz,length,left,right,closed:!open,gateInset:-gateZ,depth:openingDepth});
   }
 
   // The tower sits behind the freestanding west marquee. Full-depth shoulder bays,
   // vertical pilasters and inset windows continue around its exposed ends.
-  block(brick,-48,48,26,50,82,97.7);
+  // The center arch is a through-bay. The tower widens at the marquee
+  // (1.3x below), so its masonry returns leave a clear hallway behind it.
+  const westHallWidth=2.82,innerJamb=westHallWidth/1.3;
+  block(brick,-48,-innerJamb,26,50,82,97.7);
+  block(brick,innerJamb,48,26,50,82,97.7);
+  block(brick,-innerJamb,innerJamb,35.9,50,82,97.7);
   block('#53574f',-19.25,19.25,41.4,43.1,97.7,100.0);
   block('#b79d82',-48,48,49.3,60.25,83.6,98.2);
   block('#a9aeab',-24.2,24.2,44.9,63.8,85.4,99.1);
@@ -180,7 +207,7 @@ export function addNeylandExterior(THREE, scene) {
   }
   for(let j=0;j<7;j++){
     const a=-19.25+j*5.5;
-    arcadeBay([a,101.6],[a+5.5,101.6],30.8,41.4,2.15,false);
+    arcadeBay([a,101.6],[a+5.5,101.6],30.8,41.4,2.15,false,false,j===3);
   }
 
   const bowed=(x,width,face,bulge)=>face+bulge*(1-(2*x/width)**2);
@@ -302,10 +329,55 @@ export function addNeylandExterior(THREE, scene) {
     arcadeBay(edge[i],edge[i+1],27,terminal?46.8:44.4,terminal?6.8:2.15,true,terminal);
   }
 
+  // Suspended panels mark the open arches on both public approaches.
+  const panels=[];
+  function gateSign(cx,y,cz,dx,dz,width,height,title,subtitle,arrow){
+    const point=(x,h)=>[cx+dx*x,y+h,cz+dz*x];
+    panels.push({title,subtitle,arrow,corners:[point(-width/2,0),point(width/2,0),
+      point(width/2,height),point(-width/2,height)]});
+  }
+  const gateA=edge[2],gateB=edge[3],gx=(gateA[0]+gateB[0])/2,gz=(gateA[1]+gateB[1])/2;
+  const span=Math.hypot(gateB[0]-gateA[0],gateB[1]-gateA[1]);
+  const tx=(gateB[0]-gateA[0])/span,tz=(gateB[1]-gateA[1])/span;
+  const panelPoint=(x,y,n)=>[gx+x*tx-n*tz,y,gz+x*tz+n*tx];
+  for(const x of [-1.82,1.82])beam('#545952',panelPoint(x,33.18,-.56),panelPoint(x,37.9,-.56),.062);
+  const front=[[-2.16,32.1],[2.16,32.1],[2.16,33.22],[-2.16,33.22]];
+  prism('#59645d',front.map(([x,y])=>panelPoint(x,y,-.49)),front.map(([x,y])=>panelPoint(x,y,-.63)));
+  const [sx,,sz]=panelPoint(0,0,-.48),[rx,,rz]=panelPoint(0,0,-.64);
+  gateSign(sx,32.13,sz,tx,tz,4.24,1.06,'GATE 21','FIELD ENTRANCE','↑');
+  gateSign(rx,32.13,rz,-tx,-tz,4.24,1.06,'EXIT 21','PHILLIP FULMER WAY','↑');
+  block('#59645d',-3.48,3.48,38.14,39.76,102.84,103.02);
+  gateSign(0,38.18,103.03,1,0,6.84,1.54,'FIELD ENTRY','WEST SIDELINE','↑');
+  block('#59645d',-2.05,2.05,35.04,36.14,100.8,100.94);
+  gateSign(0,35.07,100.79,-1,0,4.04,1.04,'WEST EXIT','PEYTON MANNING PASS','↑');
+
+  const atlas=document.createElement('canvas');atlas.width=1024;atlas.height=panels.length*256;
+  const ctx=atlas.getContext('2d'),positions=[],uv=[],indices=[];
+  for(const [i,{title,subtitle,arrow,corners}] of panels.entries()){
+    const y=i*256;
+    ctx.fillStyle='#203935';ctx.fillRect(0,y,1024,256);
+    ctx.fillStyle='#ff902a';ctx.fillRect(0,y,198,256);
+    ctx.fillStyle='#213b37';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.font='bold 158px Arial';ctx.fillText(arrow,99,y+127);
+    ctx.textAlign='left';ctx.fillStyle='#fff4da';ctx.font='bold 116px Arial';
+    ctx.fillText(title,238,y+93,740);
+    ctx.fillStyle='#ffdca5';ctx.font='bold 42px Arial';ctx.fillText(subtitle,243,y+194,738);
+    const top=1-i/panels.length,bottom=1-(i+1)/panels.length,j=i*4;
+    positions.push(...corners.flat());uv.push(0,bottom,1,bottom,1,top,0,top);
+    indices.push(j,j+1,j+2,j,j+2,j+3);
+  }
+  const signMap=new THREE.CanvasTexture(atlas);signMap.colorSpace=THREE.SRGBColorSpace;signMap.anisotropy=4;
+  const signGeometry=new THREE.BufferGeometry();signGeometry.setIndex(indices);
+  signGeometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  signGeometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+  const gateSigns=new THREE.Mesh(signGeometry,new THREE.MeshBasicMaterial({map:signMap}));
+  gateSigns.name='Neyland entrance and exit signs';root.add(gateSigns);
+
   // The stadium's lattice is visible through and above the brick gates.
   // The upper apron follows the real stadium rim behind the arcade.
   const steelEdge=[[371,-203],[352.27,-186.49],[341.79,-169.37],[334.18,-152.91],
     [331.09,-136.74],[330.34,-118.29],[335.5,-100.76],[342.67,-86.43]].map(p=>local(...p));
+  cutStadiumFrame=true;
   for(let i=0;i<steelEdge.length-1;i++){
     const a=steelEdge[i],b=steelEdge[i+1];
     const dx=b[0]-a[0],dz=b[1]-a[1],lng=Math.hypot(dx,dz),nx=-dz/lng,nz=dx/lng;
@@ -354,6 +426,7 @@ export function addNeylandExterior(THREE, scene) {
     for(const h of [59.9,61.85,63.55])quad('#d1cfbe',pt(0,h,.15),pt(1,h,.15),pt(1,h+.15,.15),pt(0,h+.15,.15));
     quad('#aaa79a',pt(0,63.8,.3),pt(1,63.8,.3),pt(1,64.5,-5),pt(0,64.5,-5));
   }
+  cutStadiumFrame=false;
   // Peyton Manning Pass carries a double-yellow line toward the marquee.
   // Its checkerboard crossing is at the mapped intersection with Volunteer Boulevard.
   const paintPoint=(x,z,offset=.24)=>{
@@ -417,14 +490,13 @@ export function addNeylandExterior(THREE, scene) {
     const localX=dx*eastX+dz*eastZ, localZ=-dx*eastZ+dz*eastX;
     const shoulder=Math.abs(localX);
     const wallFront=shoulder<mappedX(24)?97.7:shoulder<=mappedX(26)?mappedZ(100.35):99.41;
-    if(shoulder<=48 && localZ>=82 && localZ<=wallFront)return true;
-    return obstacles.some(({a,b,nx,nz,length,left,right,gateInset,depth})=>{
+    if(shoulder>=westHallWidth-.10 && shoulder<=48 && localZ>=82 && localZ<=wallFront)return true;
+    return obstacles.some(({a,b,nx,nz,length,left,right,closed,gateInset,depth})=>{
       const ox=localX-a[0],oz=localZ-a[1];
       const t=(ox*(b[0]-a[0])+oz*(b[1]-a[1]))/(length*length);
       const inset=ox*nx+oz*nz;
       if(t<0||t>1||inset>.12||inset< -depth-.12)return false;
-      // Masonry piers reach the face. The gate across each arch is recessed.
-      return t<left+.10/length||t>right-.10/length||inset< -gateInset+.14;
+      return t<left+.10/length||t>right-.10/length||(closed&&inset< -gateInset+.14);
     });
   };
 }

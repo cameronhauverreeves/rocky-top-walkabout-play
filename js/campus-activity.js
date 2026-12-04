@@ -1,7 +1,7 @@
 // Local metres along the modeled library approach and surveyed campus paths.
 // Each beat has a duration, so different characters can share an encounter.
 import { hillWalk } from './walk-route.js';
-import { neylandWalk } from './neyland-walk.js';
+import { neylandApproach } from './neyland-walk.js';
 import { hperPoint } from './hper.js';
 import { walks as quarryWalks } from './quarry-amenities.js';
 
@@ -54,7 +54,7 @@ function campusActivities() {
   const stadiumWay=[[278.62,21.91],[290.62,11.49],[307.76,-3.38],[311.62,-6.76],[318.29,-12.48],
     [319.19,-13.25],[335.23,-26.98],[338.51,-30.41],[345.34,-37.72],[348.41,-42.21],
     [350.5,-43.04],[356.96,-48.25]];
-  const gate21=neylandWalk.slice(49);
+  const gate21=neylandApproach.slice(49);
   const skybridge=[[283.50,-324.0],[291.22,-308.87]];
   const routes=hodgesPlaza();
   for(const [i,delay] of [0,6.3].entries()) {
@@ -69,7 +69,7 @@ function campusActivities() {
     routes.push(route('Friends arriving at Gate 21 '+(i+1),offset(gate21,side),{
       role:'fan',speed:1.20,offset:31+i*.25,waits:{[gate21.length-1]:8},talking:true,gesture:'wave'}));
   }
-  const union=neylandWalk.slice(21,40);
+  const union=neylandApproach.slice(21,40);
   routes.push(route('Walking down from the Union',union,{role:'fan',speed:1.35,offset:16}));
   return routes;
 }

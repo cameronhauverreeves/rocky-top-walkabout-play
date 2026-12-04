@@ -1,6 +1,8 @@
+import { gate21Point } from './neyland-entry.js';
+
 // OSM pedestrian centerlines © OpenStreetMap contributors (ODbL).
-// Final approach traverses the open Gate 21 forecourt between its tree wells.
-export const neylandWalk = [
+// Cross the forecourt between its tree wells and line up with an open arch.
+export const neylandApproach = [
   [22.32, -56.86],
   [42.41, -74.38],
   [48.49, -79.91],
@@ -56,4 +58,7 @@ export const neylandWalk = [
   [279, -176.65],
   [298.8, -165.6],
   [304, -164.2],
+  gate21Point(0),
 ];
+
+export const neylandWalk = [...neylandApproach, gate21Point(90)];
