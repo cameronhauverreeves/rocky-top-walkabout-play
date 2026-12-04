@@ -736,11 +736,11 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 @media (max-width:760px), (pointer:coarse) {
   #activity-overlays {
     position:absolute; top:9px; left:max(8px,env(safe-area-inset-left));
-    width:min(290px,calc(100% - 150px)); display:grid; justify-items:start; gap:6px;
+    width:min(290px,calc(100% - 150px)); display:grid; grid-template-columns:minmax(0,1fr); justify-items:start; gap:6px;
     pointer-events:none;
   }
   #activity-overlays > :is(#active-route,#challenge-hud,#delivery-receipt,#tailgate-radio) {
-    position:static; max-width:100%; pointer-events:auto;
+    position:static; min-width:0; max-width:100%; pointer-events:auto;
   }
   #activity-overlays > #tailgate-radio { width:min(222px,100%); }
 }
