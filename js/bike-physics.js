@@ -27,6 +27,7 @@ export function createBikePhysics(campus, motion, vehicle='bike') {
   function stop() {
     backHeld = backing = false;
     motion.bank = 0;
+    if(electric)motion.motorPower=0;
     sampledX = undefined;
   }
 
@@ -225,6 +226,7 @@ export function createBikePhysics(campus, motion, vehicle='bike') {
     motion.cadence = phaseChange/dt;
     motion.phase = (motion.phase+phaseChange) % (2*Math.PI);
     if(electric){
+      motion.motorPower=motion.speed>0 ? Math.max(0,pedal)*(1-brake) : 0;
       const load=clamp((motion.speed-initialSpeed)/(dt*4),-1,1);
       motion.driveLoad+=(load-motion.driveLoad)*(1-Math.exp(-8*dt));
     }

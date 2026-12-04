@@ -433,6 +433,7 @@ function frame(now) {
           x: player.x, z: player.z, y: flying ? flight.state.y : player.floorY,
           yaw: Math.atan2(-listenerForward.x, -listenerForward.z), forward: listenerForward, up: listenerUp,
           speed, travelMode: flying ? 'fly' : riding ? rideType : 'walk', surface: audioSurface,
+          motorPower: traveler.motion.motorPower,
           active, airborne: flying || player.fallSpeed != null, time: now / 1000, altitudeAboveGround: player.altitude,
           insideGym: !flying && campus.inHperGym?.(player.x,player.z),
           insideLobby: !flying && campus.inRobinsonLobby?.(player.x,player.z),

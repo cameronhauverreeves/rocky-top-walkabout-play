@@ -34,7 +34,8 @@ const tenorBeat=[0,0,.64,0,0,0,.46,0,.67,0,.45,0,0,.63,0,0];
 // A single context for the visit. Browser audio is only requested from unlock
 // during a real interaction. An unsupported/blocked context leaves play usable.
 export function createCampusAudio({quarry=false}={}) {
-  let context,master,bank,loading,echo,footsteps,bandBus,bandFilter,radio;
+  let context,master,bank,tireLoop,loading,echo,footsteps,bandBus,bandFilter,radio;
+  let motorWave,motor;
   let muted=false,paused=false,pageGone=false,playing=true,activated=false,volume=1;
   let suspendTimer,clock=-1,lastStep=0,stepDistance=0,stepNumber=0,lastMode='',lastX,lastZ;
   let nextMix=0,nextVoice=0,nextBird=0,nextBell=0,nextBeat=0,beat=0,oldGameTime;
@@ -94,6 +95,19 @@ export function createCampusAudio({quarry=false}={}) {
     const response=await fetch('./assets/campus-sounds.mp3');
     if(!response.ok)throw new Error('Campus audio is unavailable');
     bank=await context.decodeAudioData(await response.arrayBuffer());
+    // Overlap the ends of the tire recording so its repeat has no audible seam.
+    const [offset,length]=soundClips.tires, rate=bank.sampleRate;
+    const trim=Math.round(.05*rate), overlap=Math.round(.10*rate);
+    const frames=Math.round(length*rate/recordedRate)-2*trim-overlap;
+    const start=Math.round(offset*rate/recordedRate)+trim;
+    const samples=bank.getChannelData(0).subarray(start);
+    tireLoop=context.createBuffer(1,frames,rate);
+    const tire=tireLoop.getChannelData(0);
+    tire.set(samples.subarray(0,frames));
+    for(let i=0;i<overlap;i++){
+      const angle=i/(overlap-1)*Math.PI/2;
+      tire[i]=samples[frames+i]*Math.cos(angle)+samples[i]*Math.sin(angle);
+    }
   }
   function one(kind,gain,location=0,at=context.currentTime,rate=1,bus=master,reflect=0,label) {
     if(gain<.002)return;
@@ -125,11 +139,12 @@ export function createCampusAudio({quarry=false}={}) {
       const filter=context.createBiquadFilter();filter.type='lowpass';filter.Q.value=.55;
       filter.frequency.value=cutoff;fader.gain.value=0;
       const [start,length]=soundClips[kind];
-      source.buffer=bank;source.loop=true;
-      source.loopStart=start/recordedRate;source.loopEnd=(start+length)/recordedRate;
+      source.buffer=kind==='tires'?tireLoop:bank;source.loop=true;
+      source.loopStart=kind==='tires'?0:start/recordedRate;
+      source.loopEnd=kind==='tires'?tireLoop.duration:(start+length)/recordedRate;
       source.connect(filter);filter.connect(fader);
       if(stereo){fader.connect(stereo);stereo.connect(master);}else fader.connect(master);
-      source.start(now,(start+Math.random()*length)/recordedRate);
+      source.start(now,source.loopStart+Math.random()*(source.loopEnd-source.loopStart));
       layer={source,fader,stereo,filter,last:now};
       layers.set(name,layer);
     }
@@ -142,11 +157,36 @@ export function createCampusAudio({quarry=false}={}) {
     if(layer.stereo && point)place(layer.stereo,point.x,point.y,point.z);
     approach(layer.filter.frequency,cutoff,.17);
   }
+  function releaseMotor(){
+    if(!motor)return;
+    const {tone,level}=motor;
+    motor=null;
+    approach(level.gain,0,.045);
+    tone.onended=()=>{tone.disconnect();level.disconnect();};
+    tone.stop(context.currentTime+.32);
+  }
+  function mixMotor(speed,power){
+    const load=limit(power,0,1)*limit((speed-.18)/1.8,0,1);
+    if(load<.01){releaseMotor();return;}
+    const pace=limit(speed/15.65,0,1);
+    const frequency=84+176*pace;
+    if(!motor){
+      // Soft electrical harmonics share one phase, like a single spinning hub.
+      motorWave??=context.createPeriodicWave(new Float32Array(6),new Float32Array([0,1,.28,.07,.14,.035]));
+      const tone=context.createOscillator(),level=context.createGain();
+      tone.setPeriodicWave(motorWave);tone.frequency.value=frequency;
+      level.gain.value=0;tone.connect(level);level.connect(master);
+      tone.start();motor={tone,level};
+    }
+    approach(motor.tone.frequency,frequency,.10);
+    approach(motor.level.gain,load*(.020+.007*pace),.065);
+  }
   function resetCues() {
     clock=-1;nextPose=0;stepDistance=0;oldGameTime=undefined;lastX=undefined;lastZ=undefined;
     shortCue=null;landmarkCue=null;cueText='';
     for(const source of shots)try{source.stop(context.currentTime+.045);}catch{}
     for(const layer of layers.values())approach(layer.fader.gain,0,.014);
+    releaseMotor();
     if(bandBus)approach(bandBus.gain,0,.015);
   }
   function sync() {
@@ -248,7 +288,8 @@ export function createCampusAudio({quarry=false}={}) {
       const grounded=!state.airborne&&!flight;
       const roll=grounded&&rolling?Math.min(1,speed/8):0;
       const soft=surface==='grass'||surface==='loose';
-      bed('wheels','tires',roll*(soft?.066:.039),null,soft?1700:970+Math.min(700,speed*35));
+      bed('wheels','tires',roll*(soft?.034:.019),null,soft?1250:790+Math.min(450,speed*28));
+      mixMotor(speed,grounded&&travelMode==='scooter'?(state.motorPower??0):0);
       const dx=x-287.12,dz=z+317.06;
       // The underside of the Hesler–Austin Peay connector is 50.82m above the datum.
       const across=dx*.891-dz*.454,along=dx*.454+dz*.891;
@@ -260,23 +301,16 @@ export function createCampusAudio({quarry=false}={}) {
       markLandmark('Gate 21 drums',drums,drumGain*.27);
     }
     if(travelMode!==lastMode){stepDistance=0;lastMode=travelMode;}
-    if(!state.airborne&&!flight&&stride>0){
+    if(!state.airborne&&travelMode==='walk'&&stride>0){
       stepDistance+=stride;
       const soft=surface==='grass'||surface==='loose';
-      const distance=rolling?(surface==='steps'?.77:soft?2.05:3.2):limit(.79+.088*speed,.80,1.68);
-      if(stepDistance>=distance&&now-lastStep>(rolling?.095:.30)){
+      const distance=limit(.79+.088*speed,.80,1.68);
+      if(stepDistance>=distance&&now-lastStep>.30){
         stepDistance%=distance;lastStep=now;stepNumber++;
         const pan=stepNumber%2?.14:-.14,rate=.91+Math.random()*.17;
-        if(rolling&&!soft){
-          const bump=(travelMode==='scooter'?.085:.063)*Math.min(1,.30+speed*.09);
-          one('joint',bump,0,now,rate,master,bridgeEcho*.24);
-          one('joint',bump*.56,.04,now+limit(1/Math.max(2,speed),.047,.17),rate*.88,master,bridgeEcho*.20);
-        } else {
-          const kind=surface==='grass'?'turf':surface==='loose'?'gravel':'sole';
-          const weight=(soft?.033:.043)*(.82+Math.random()*.23);
-          if(rolling)one(kind,.026,pan,now,rate,master,bridgeEcho*.25+(inGym?.12:0));
-          else one(kind,weight,pan*.4,now,rate,footsteps,bridgeEcho*.09+(inGym?.04:0));
-        }
+        const kind=surface==='grass'?'turf':surface==='loose'?'gravel':'sole';
+        const weight=(soft?.033:.043)*(.82+Math.random()*.23);
+        one(kind,weight,pan*.4,now,rate,footsteps,bridgeEcho*.09+(inGym?.04:0));
       }
     }
     if(!quarry&&(inGym||portalLevel>.045)&&oldGameTime!==undefined){
