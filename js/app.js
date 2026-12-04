@@ -22,7 +22,7 @@ import { guides as campusGuides } from './guide.js';
 import { drawMap, mapPoint } from './campus-map.js';
 import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
-import {createChallenges} from './campus-challenges.js';
+import {challenges,createChallenges} from './campus-challenges.js';
 import {createChallengeMarker} from './challenge-marker.js';
 import {createChallengeBoard} from './challenge-board.js';
 import {addRideBoosts} from './ride-boosts.js';
@@ -100,6 +100,7 @@ const challengeBoard = createChallengeBoard(challengeGame, {
     announce('Back to exploring campus');
   },
 }, challengeStorage);
+let delivery = null, rideFovKick = 0;
 let challengeMarker, challengeRunning = false, markerTarget, markerY, lastChallengeTick;
 const activityViewer={x:0,y:0,z:0,floorY:0,heading:0,speed:0,travelMode:'walk'};
 let baseFov = 60, flightLift = 0, liftPointer = null;
@@ -380,8 +381,14 @@ function renderFrame(dt = 0) {
   placeSunShadow(ground);
   let showTraveler = active;
   const flightView = active && flying;
-  const fov = baseFov + (flightView && !reducedMotion.matches ? 5*flight.state.boost : 0);
-  if (Math.abs(camera.fov-fov) > .025 || (!flightView && camera.fov !== baseFov)) {
+  if (!riding || reducedMotion.matches) rideFovKick = 0;
+  else {
+    const extra = active && traveler.motion.boostTime > 0 ? 3.5 * Math.min(1, traveler.motion.boostTime / .45) : 0;
+    rideFovKick += (extra - rideFovKick) * -Math.expm1(-7 * dt);
+    if (rideFovKick < .015) rideFovKick = 0;
+  }
+  const fov = baseFov + (flightView && !reducedMotion.matches ? 5*flight.state.boost : rideFovKick);
+  if (Math.abs(camera.fov-fov) > .025 || (fov === baseFov && camera.fov !== baseFov)) {
     camera.fov = fov;
     camera.updateProjectionMatrix();
   }
@@ -395,7 +402,7 @@ function renderFrame(dt = 0) {
     camera.rotation.set(player.pitch, player.yaw, 0);
   }
   if (flightView) traveler.renderFlight(player,flight.state,showTraveler,dt);
-  else traveler.render(player,riding,showTraveler,dt,riding && rideType==='scooter');
+  else traveler.render(player,riding,showTraveler,dt,riding && rideType==='scooter',reducedMotion.matches);
   campus.setDetail?.(player.x,player.z,camera.position.y);
   renderer.render(scene, camera);
 }
@@ -413,13 +420,15 @@ function frame(now) {
   if (unobstructed&&(active||now-lastBackdropFrame>=100)) {
     const oldX = player.x, oldZ = player.z, oldY = player.altitude;
     const before={x:oldX,y:player.floorY,z:oldZ};
-    if(active && !(flying && flightPaused))updatePlayer(dt);
+    if (delivery) animateDelivery(dt);
+    if(active && !delivery?.animating && !(flying && flightPaused))updatePlayer(dt);
     else lastBackdropFrame=now;
     if(active && crossesDistrict(atQuarry,player.x,player.z)){
       crossDistrict();
       return;
     }
     campus.update?.(now / 1000);
+    rideBoosts?.animate(now / 1000, reducedMotion.matches);
     if (active && !reducedMotion.matches) campusTime += dt;
     Object.assign(activityViewer,{x:player.x,z:player.z,y:flying?flight.state.y:player.floorY,
       floorY:flying?flight.state.y:player.floorY,heading:traveler.motion.yaw,yaw:player.yaw,
@@ -444,6 +453,7 @@ function frame(now) {
       }
     }
     if (challengeRunning) updateChallenge(now);
+    if (delivery) challengeMarker.updateHandoff(delivery.time);
     renderFrame(dt);
     if (active) {
       const moved = Math.hypot(player.x-oldX, player.z-oldZ, flying ? player.altitude-oldY : 0);
@@ -546,6 +556,7 @@ function updatePlayer(dt) {
       const pad=rideBoosts.crossing(oldX,oldZ,player.x,player.z,player.floorY);
       if(pad){
         traveler.boost(rideType);
+        if (audioReady && soundOn) audio.rideBoost(rideType);
         announce('Speed boost!');
       }
     }
@@ -871,9 +882,11 @@ function refreshHud() {
   get('elevation-value').textContent=Number.isFinite(floor)?Math.round((floor+(district?.datum ?? terrainDatumM))*3.28084)+' ft elev.':'';
   const deskSign = campus?.nearDeskSign?.(player.x,player.z);
   const postcard = nearbyPostcard();
-  const canInspect = active && !flying && (postcard || deskSign || shortest < 14);
+  const exchange = nearbyExchange();
+  const canInspect = active && !delivery?.animating && !flying && (exchange || postcard || deskSign || shortest < 14);
   inspectButton.hidden = !canInspect;
-  if (canInspect) inspectButton.lastElementChild.textContent = postcard ? 'Stamp postcard · ' + guides[postcard].title : deskSign ? 'Read desk sign' : 'Inspect ' + nearest.title;
+  inspectButton.classList.toggle('errand-action', Boolean(exchange));
+  if (canInspect) inspectButton.lastElementChild.textContent = exchange || (postcard ? 'Stamp postcard · ' + guides[postcard].title : deskSign ? 'Read desk sign' : 'Inspect ' + nearest.title);
   const completion = visited.size + ' / ' + landmarks.length;
   const compactCount = get('compact-count'), compactText = visited.size + '/' + landmarks.length;
   if (compactCount.textContent !== compactText) compactCount.textContent = compactText;
@@ -920,12 +933,13 @@ function refreshMaps() {
 }
 
 function openChallenges(result) {
-  challengeBoard.prepare(result);
+  challengeBoard.prepare(result ?? delivery?.event);
   showPanel(challengeBoard.dialog);
 }
 
 function playChallenge(challenge, restart = false) {
   if (!campus || district) return;
+  dismissDelivery();
   const resume = !restart && challengeGame.active?.id === challenge.id;
   challengeBoard.dialog.close();
   if (resume && challengeRunning) {
@@ -938,9 +952,10 @@ function playChallenge(challenge, restart = false) {
   riding = challenge.startMode === 'scooter';
   if (riding) rideType = 'scooter';
   const previous = challenge.steps[challengeGame.active.step - 1];
-  const next = challengeGame.target;
-  const route = previous ? [[previous.x,previous.z],[next.x,next.z]] : [challenge.start,challenge.lookAt];
-  arriveAtRouteStart(route);
+  const route = challengeGame.target.route;
+  const lookAhead = previous && route.find(([x,z]) => Math.hypot(x-previous.x,z-previous.z) > 1.5);
+  arriveAtRouteStart(previous ? [[previous.x,previous.z],lookAhead ?? [challengeGame.target.x, challengeGame.target.z]]
+    : [challenge.start,challenge.lookAt]);
   updateMode();
   challengeRunning = true;
   lastChallengeTick = undefined;
@@ -953,6 +968,7 @@ function playChallenge(challenge, restart = false) {
 }
 
 function pauseChallenge() {
+  dismissDelivery();
   if (!challengeRunning) return;
   challengeRunning = false;
   challengeGame.interrupt();
@@ -971,9 +987,45 @@ function drawChallengeMarker(now) {
   challengeMarker.update(target, markerY, now / 1000, reducedMotion.matches);
 }
 
-function handleChallengeEvent(event) {
+function dismissDelivery() {
+  if (!delivery) return;
+  delivery = null;
+  markerTarget = null;
+  challengeMarker.update(null);
+  challengeBoard.dismissReceipt();
+}
+function animateDelivery(dt) {
+  if (!delivery.animating) {
+    if (Math.hypot(player.x - delivery.target.x, player.z - delivery.target.z) > 14) dismissDelivery();
+    return;
+  }
+  delivery.time += dt;
+  const receiver = challengeMarker.recipientPosition;
+  if (receiver && !reducedMotion.matches) {
+    const yaw = Math.atan2(player.x-receiver.x,player.z-receiver.z);
+    const turn = -Math.expm1(-4 * dt);
+    player.yaw += angleDifference(player.yaw,yaw + delivery.cameraOffset) * turn;
+    traveler.motion.yaw += angleDifference(traveler.motion.yaw,yaw) * turn;
+  }
+  if (delivery.time < delivery.duration) return;
+  delivery.animating = false;
+  challengeBoard.receipt(delivery.event, delivery.target.person);
+  refreshHud();
+}
+
+function handleChallengeEvent(event, completedTarget) {
   if (!event) return;
-  if (event.type === 'complete') {
+  if (event.type === 'complete' && completedTarget?.marker === 'handoff') {
+    releaseControls();
+    const duration = challengeMarker.beginHandoff(0, reducedMotion.matches);
+    const receiver = challengeMarker.recipientPosition;
+    const subjectYaw = receiver ? Math.atan2(player.x-receiver.x,player.z-receiver.z) : player.yaw;
+    const cameraOffset = angleDifference(subjectYaw,player.yaw) < 0 ? -.5 : .5;
+    delivery = {event,target:completedTarget,time:0,duration,animating:true,cameraOffset};
+    challengeRunning = false;
+    lastChallengeTick = undefined;
+    challengeBoard.track(null);
+  } else if (event.type === 'complete') {
     pauseChallenge();
     openChallenges(event);
   } else {
@@ -997,12 +1049,16 @@ function updateChallenge(now) {
   if (now - lastMap > 80) challengeBoard.track(player);
 }
 
-function postcardPose() {
+function interactionPose() {
   return {x:player.x,z:player.z,y:player.floorY,mode:flying?'fly':riding?rideType:'walk'};
+}
+function nearbyExchange() {
+  const target = challengeRunning && challengeGame.target;
+  return target?.interaction && challengeGame.canInteract(interactionPose()) ? target.interaction : null;
 }
 function nearbyPostcard() {
   const id = challengeRunning && challengeGame.target?.inspect;
-  return id && challengeGame.canInspect(id, postcardPose()) ? id : null;
+  return id && challengeGame.canInspect(id, interactionPose()) ? id : null;
 }
 
 function showPanel(dialog) {
@@ -1231,6 +1287,10 @@ get('download-data').addEventListener('click', () => {
 
 get('map-stadium-flight').addEventListener('click',flyOverDestination);
 get('start-button').addEventListener('click', () => start());
+get('keep-exploring').addEventListener('click', () => {
+  dismissDelivery();
+  canvas.focus({preventScroll:true});
+});
 for (const id of ['intro-challenges','challenges-button','challenge-hud']) get(id).addEventListener('click', () => openChallenges());
 get('map-button').addEventListener('click', () => showPanel(mapDialog));
 get('minimap-button').addEventListener('click', () => showPanel(mapDialog));
@@ -1376,10 +1436,16 @@ function rollInFlight() {
 }
 get('fly-roll').addEventListener('click',rollInFlight);
 function inspectNearby() {
-  if (inspectButton.hidden) return;
+  if (inspectButton.hidden || delivery?.animating) return;
+  if (nearbyExchange()) {
+    const target = challengeGame.target;
+    handleChallengeEvent(challengeGame.interact(interactionPose()), target);
+    canvas.focus({preventScroll:true});
+    return;
+  }
   const postcard = nearbyPostcard();
   if (postcard) {
-    const event = challengeGame.inspect(postcard,postcardPose());
+    const event = challengeGame.inspect(postcard,interactionPose());
     if (event) {
       markVisited(postcard);
       challengeMarker.update(null);
@@ -1532,6 +1598,7 @@ export async function startGame(showStage) {
   soundButton.hidden = !campus || !(window.AudioContext || window.webkitAudioContext);
   get('sound-settings').hidden = soundButton.hidden;
   if(atQuarry)get('map-regional-route').innerHTML='Travel to UT campus <span>Start at the Cherokee Trail entrance</span>';
+  const linkedErrand = challenges.find(c => c.id === arrival.searchParams.get('errand') && c.steps.some(s => s.marker === 'handoff'));
   if(resumeCrossing()){ /* The boundary crossing restored the traveler. */ }
   else if(district && campus){
     const query=new URLSearchParams(location.search),stop=query.get('stop');
@@ -1542,6 +1609,7 @@ export async function startGame(showStage) {
     else start();
     if(query.get('mode')==='scooter')setTravelMode('scooter');
   }
+  else if(campus && !district && linkedErrand)playChallenge(linkedErrand);
   else if(campus && initialView==='challenges')openChallenges();
   else if(initialView==='neyland')flyOverDestination();
   else if(campus && initialView==='gate-21')jumpTo('neyland');

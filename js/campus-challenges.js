@@ -1,4 +1,4 @@
-import { neylandWalk } from './neyland-walk.js';
+import { deliveryDefinitions } from './campus-deliveries.js';
 import { hillWalk } from './walk-route.js';
 import { campusWays } from './campus-ways.js';
 import { makePath, along } from './campus-surfaces.js';
@@ -10,7 +10,6 @@ function stop(label, cleared, route, extra = {}) {
 }
 
 const seal = [80.35, -104.68];
-const ballPickup = [28, -61.82];
 const cycleway = makePath(campusWays.find(way => way.id === 'w1474042886'));
 function trackPoint(station) {
   const { x, z } = along(cycleway, station);
@@ -42,17 +41,10 @@ for (const step of sprintSteps) {
 // Routes use the same pavement and passage centerlines as the campus map.
 // Each step supplies the line from the previous stop to the current destination.
 export const challenges = [
-  {
-    id: 'game-ball', title: 'Game Ball Run', timed: false, startMode: 'walk',
-    description: 'Bring the game ball from Hodges Library through Gate 21 to the sideline.',
-    start: neylandWalk[0], lookAt: ballPickup,
-    steps: [
-      stop('Pick up the football at Hodges', 'Game ball picked up', [neylandWalk[0], ballPickup], { marker: 'ball', radius: 2.8 }),
-      stop('Carry the ball past Blueberry Falls', 'Ball through Blueberry Falls', [ballPickup, ...neylandWalk.slice(1, 41)], { marker: 'relay' }),
-      stop('Carry the ball through Gate 21', 'Ball through Gate 21', neylandWalk.slice(40, -1), { marker: 'relay', radius: 3 }),
-      stop('Deliver the ball to the sideline', 'Game ball delivered', neylandWalk.slice(-2), { marker: 'relay', radius: 4, y: 22.15 }),
-    ],
-  },
+  ...deliveryDefinitions.map(({ pickup, handoff, item, ...challenge }) => ({
+    ...challenge, steps:[pickup, handoff].map(({ label, cleared, route, ...details }, i) =>
+      stop(label, cleared, route, { marker:i ? 'handoff' : 'pickup', item, radius:2, ...details })),
+  })),
   {
     id: 'smokeys-sprint', title: 'Smokey’s Sprint', timed: true, startMode: 'scooter',
     description: 'Race the Andy Holt cycleway by bike or scooter. Hit four boost strips and beat your best time.',
@@ -79,15 +71,19 @@ function readSave(storage) {
   let data;
   try { data = JSON.parse(storage?.getItem(saveKey) ?? 'null'); } catch { /* Unavailable or damaged save. */ }
   const records = {}, checkpoints = {};
+  const legacyBall = data?.deliveryLayout !== 1;
   for (const { id, timed, steps } of challenges) {
     const saved = data?.checkpoints?.[id];
-    if (!timed && Number.isInteger(saved) && saved > 0 && saved < steps.length) checkpoints[id] = saved;
+    if (!(id === 'game-ball' && legacyBall) && !timed && Number.isInteger(saved) && saved > 0 && saved < steps.length) checkpoints[id] = saved;
     const item = data?.records?.[id];
     if (!Number.isSafeInteger(item?.finishes) || item.finishes <= 0) continue;
     records[id] = { finishes: item.finishes,
       bestSeconds: timed && Number.isFinite(item.bestSeconds) && item.bestSeconds > 0 ? item.bestSeconds : null };
   }
-  const id = data?.active?.id, challenge = byId.get(id), step = data?.active?.step;
+  const id = data?.active?.id, challenge = byId.get(id);
+  // The old football journey started at Hodges and had four different stops.
+  // Keep its completion record, but start a returning courier at Robinson.
+  const step = id === 'game-ball' && legacyBall ? 0 : data?.active?.step;
   const active = challenge && Number.isInteger(step) && step >= 0 && step < challenge.steps.length
     ? { id, step: challenge.timed ? 0 : step, elapsed: 0 } : null;
   if (active?.step) checkpoints[active.id] = active.step;
@@ -104,8 +100,8 @@ export function createChallenges(storage) {
   function save() {
     try {
       // Elapsed times belong to uninterrupted rides. Only checkpoint progress
-      // for the two untimed activities is resumed on the next visit.
-      storage?.setItem(saveKey, JSON.stringify({ records: state.records, checkpoints: state.checkpoints, active: state.active && {
+      // for untimed activities is resumed on the next visit.
+      storage?.setItem(saveKey, JSON.stringify({ deliveryLayout:1, records: state.records, checkpoints: state.checkpoints, active: state.active && {
         id: state.active.id, step: definition().timed ? 0 : state.active.step,
       } }));
     } catch { /* Play still works when storage is full or disabled. */ }
@@ -157,7 +153,7 @@ export function createChallenges(storage) {
       return interrupt() ? { type: 'reset', id: challenge.id, label: 'Return to the start line to race again' } : null;
     }
     const step = target();
-    if (step.inspect) return null;
+    if (step.inspect || step.interaction) return null;
     const seconds = Number.isFinite(dt) ? Math.max(0, dt) : 0;
     if (challenge.timed && previous && Math.hypot(x - previous.x, z - previous.z) > 3 + seconds * 38) {
       const reset = interrupt();
@@ -186,14 +182,23 @@ export function createChallenges(storage) {
     }
     return Math.hypot(x - step.x, z - step.z) <= step.radius ? advance() : null;
   }
-  function canInspect(id, { x, z, mode, y }) {
-    const step = target();
-    return mode !== 'fly' && !!step?.inspect && step.inspect === id &&
-      Math.hypot(x - step.x, z - step.z) <= step.radius &&
+  function inReach(step, { x, z, mode, y }) {
+    return mode !== 'fly' && Math.hypot(x - step.x, z - step.z) <= step.radius &&
       (step.y === undefined || Math.abs(y - step.y) <= 1.1);
+  }
+  function canInteract(pose) {
+    const step = target();
+    return Boolean(step?.interaction) && inReach(step, pose);
+  }
+  function interact(pose) {
+    return canInteract(pose) ? advance() : null;
+  }
+  function canInspect(id, pose) {
+    const step = target();
+    return !!step?.inspect && step.inspect === id && inReach(step, pose);
   }
   function inspect(id, pose) {
     return canInspect(id, pose) ? advance() : null;
   }
-  return { start, quit, checkpoint, interrupt, update, inspect, canInspect, record, get active() { return state.active; }, get target() { return target(); } };
+  return { start, quit, checkpoint, interrupt, update, inspect, canInspect, interact, canInteract, record, get active() { return state.active; }, get target() { return target(); } };
 }

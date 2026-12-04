@@ -635,7 +635,6 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 #tailgate-radio a { display: block; padding: 8px 10px 12px; color: var(--ink); }
 @media (max-width: 760px), (pointer: coarse) {
   #tailgate-radio { top: 10px; bottom: auto; left: max(9px,env(safe-area-inset-left)); width: min(222px,calc(100% - 151px)); }
-  .stage:has(#active-route:not([hidden])) #tailgate-radio { top: 57px; }
   #tailgate-radio iframe { height: 64px; }
 }
 
@@ -685,7 +684,6 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
   .challenge-card-action,.challenge-description { font-size:12px; }
   #campus-sound #sound-label { display:none; }
   #campus-sound { min-width:32px; }
-  .stage:has(#challenge-hud:not([hidden])) #tailgate-radio { top:109px; }
 }
 @media (max-width:380px) {
   #map-button span:not(.icon-map) { display:none; }
@@ -693,7 +691,6 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 }
 @media (pointer:coarse) and (orientation:landscape) and (max-height:540px) {
   #challenge-hud { top:6px; padding:6px 9px; }
-  .stage:has(#challenge-hud:not([hidden])) #tailgate-radio { top:78px; }
 }
 
 #postcard-album { margin-top:12px; border-top:1px solid var(--edge); padding-top:8px; }
@@ -704,3 +701,46 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 .postcard-print img { display:block; width:100%; aspect-ratio:8/5; object-fit:cover; }
 .postcard-print figcaption { padding:5px 2px 1px; font:italic bold 15px/1.15 Georgia,serif; }
 #fresh-postcard { margin-bottom:15px; }
+
+.challenge-trip { color:#4b6558; font:650 11px/1.35 var(--mono); }
+#challenge-cargo { border-left:1px solid #fff3; padding-left:7px; margin-left:2px; color:#ffcf88; }
+.inspect-button.errand-action { background:#ffac4b; color:#17352f; border-color:#ffe0a3; font-weight:750; }
+#delivery-receipt {
+  position:absolute; left:clamp(12px,2vw,25px); top:18px; width:300px; max-width:calc(100% - 155px);
+  padding:13px; border:1px solid #c9af8380; border-left:4px solid #ffab4d; border-radius:5px;
+  background:#203a37f5; color:var(--ink); box-shadow:0 2px 10px #172e3040;
+}
+#delivery-heading { display:block; color:#ffcf87; font:650 12px/1.3 var(--mono); }
+#delivery-reply { display:block; margin:7px 0 10px; font:italic 18px/1.25 Georgia,serif; }
+.delivery-actions { display:flex; flex-wrap:wrap; gap:5px; }
+.delivery-actions button {
+  min-height:36px; padding:5px 9px; color:var(--ink); background:transparent;
+  border:1px solid var(--edge); border-radius:4px; font-weight:650;
+}
+.delivery-actions #next-errand { color:#23362e; background:#ffaf55; border-color:#ffaf55; }
+@media (pointer:coarse) {
+  .inspect-button.errand-action, .delivery-actions button { min-height:44px; }
+}
+@media (max-width:560px) {
+  #delivery-receipt { top:9px; left:8px; max-width:calc(100% - 138px); padding:8px; }
+  #delivery-reply { font-size:15px; }
+  .delivery-actions { gap:3px; }
+}
+
+#challenge-turn { font-size:13px; line-height:1.25; }
+#challenge-list section { display:grid; gap:8px; }
+#challenge-list h3 { margin:3px 0 1px; color:#f8d6a3; font:700 13px/1.25 var(--mono); }
+#challenge-list section + section { margin-top:8px; }
+
+#activity-overlays { display:contents; }
+@media (max-width:760px), (pointer:coarse) {
+  #activity-overlays {
+    position:absolute; top:9px; left:max(8px,env(safe-area-inset-left));
+    width:min(290px,calc(100% - 150px)); display:grid; justify-items:start; gap:6px;
+    pointer-events:none;
+  }
+  #activity-overlays > :is(#active-route,#challenge-hud,#delivery-receipt,#tailgate-radio) {
+    position:static; max-width:100%; pointer-events:auto;
+  }
+  #activity-overlays > #tailgate-radio { width:min(222px,100%); }
+}

@@ -4,6 +4,7 @@ import {createScooter,scooterRadius} from './e-scooter.js';
 import {createBikePhysics} from './bike-physics.js';
 import {parkedCarBlocks} from './parked-cars.js';
 import {createTravelerShadow} from './traveler-shadow.js';
+import {createBoostWake} from './boost-wake.js';
 import {createFlightTrails} from './flight-trails.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
@@ -41,6 +42,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
   rig.traverse(part => { part.castShadow = false; });
   const updateShadow = createTravelerShadow(T, scene, root, person.group, bicycle.group,scooter.group);
   const trails = createFlightTrails(T,scene,person.group,rig);
+  const showWake = createBoostWake(T,rig);
   scene.add(root);
   const motion = {
     dt:0, time:0, yaw:0, speed:0, steering:0, travel:0, phase:0, cadence:0,
@@ -158,7 +160,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
     const distance=(low+high)/2;
     return Math.max(center,lip+Math.sqrt(radius*radius-distance*distance)-radius);
   }
-  function render(player, riding, visible, dt, scooting=false) {
+  function render(player, riding, visible, dt, scooting=false, reducedMotion=false) {
     if (airborne) {
       trails.clear();
       rig.position.y = person.group.position.y = 0;
@@ -170,6 +172,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
     riding = riding || scooting;
     motion.riding = riding && !scooting;
     motion.scooting = scooting;
+    showWake(motion.time,riding && visible ? motion.boostTime : 0,scooting,reducedMotion);
     if (!visible) { clearImpact();updateShadow(false,motion); return; }
     bicycle.update(motion);
     scooter.update(motion);
@@ -234,6 +237,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
   }
   function renderFlight(player, flight, visible, dt) {
     if (!airborne) {
+      showWake(0,0,false,false);
       // Pitch and bank around Davy's hips. Keep the same root datum used at takeoff.
       person.group.position.y = -.96;
       rig.position.y = .96;

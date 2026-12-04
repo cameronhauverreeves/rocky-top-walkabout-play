@@ -18,6 +18,13 @@ export const rideBoostPads=[
   strip('fulmer','Phillip Fulmer Way',way('w1311492331'),44,1.5,1.12),
   strip('circle','Circle Park Drive',way('w19531914'),46,1.45,1.06),
   strip('volunteer','Volunteer Boulevard',way('w464623968'),59,1.55,1.12),
+  strip('robinson','20th Street at Robinson Hall',way('w19546568'),162,-1.4,1.14),
+  strip('melrose','Melrose Avenue sidewalk',way('w1353386151'),32,0,.86),
+  strip('hill','Circle Drive on the Hill',way('w19543664'),210,1.40,1.13),
+  strip('summitt','Pat Head Summitt Street',way('w19542360'),139,1.4,1.12),
+  strip('fraternity','Fraternity Park Drive',way('w19527323'),153,-1.42,1.12),
+  strip('greenway','Third Creek Greenway',way('w1256948446.1'),110,0,1.14),
+  strip('gate21','Gate 21 plaza approach',pedWalk,353,0,1.22),
   strip('loudoun','Lake Loudoun Boulevard',way('w1028729953'),32,2.7,1.2),
 ];
 
@@ -46,7 +53,7 @@ export function boostCrossings(pads,heightAt){
 }
 
 // A two-ended orange and cream screen print with a checker border. Keep all
-// strips in one draw call, including on phones, with no per-frame animation.
+// strips in one draw call. A shader lights successive chevrons without uploading textures.
 function boostPrint(T){
   const canvas=document.createElement('canvas');
   canvas.width=256;canvas.height=512;
@@ -91,6 +98,23 @@ export function addRideBoosts(T,scene,campus){
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);
   const material=new T.MeshBasicMaterial({map:boostPrint(T),alphaTest:.5,toneMapped:false,
     polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const phase={value:0}, moving={value:0};
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.boostPhase=phase;
+    shader.uniforms.movingInk=moving;
+    shader.fragmentShader='uniform float boostPhase; uniform float movingInk;\n'+shader.fragmentShader.replace(
+      '#include <map_fragment>', `#include <map_fragment>
+      float station=abs(vMapUv.y-.5)*2.0;
+      float crest=1.0-smoothstep(.02,.30,abs(fract(station+boostPhase)-.5));
+      float lane=smoothstep(.18,.26,station)*(1.-smoothstep(.81,.86,station));
+      float arrows=smoothstep(.4,.75,diffuseColor.g)*lane;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.,.77,.29),arrows*.72*(1.-crest)*movingInk);
+      diffuseColor.rgb+=vec3(.27,.19,.075)*crest*lane*movingInk;`);
+  };
   const mesh=new T.Mesh(geometry,material);mesh.name='Volunteer boost strips';scene.add(mesh);
-  return boostCrossings(rideBoostPads,campus.surfaceHeight);
+  const detector=boostCrossings(rideBoostPads,campus.surfaceHeight);
+  return {crossing:detector.crossing,animate(time,reducedMotion){
+    phase.value=time*.90%1;
+    moving.value=reducedMotion?0:1;
+  }};
 }

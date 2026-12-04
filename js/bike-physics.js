@@ -5,6 +5,7 @@ const wheelbase = 1.06;
 const gravity = 9.81;
 const airDrag = .0043;
 export const scooterMaxSpeed = 35*.44704;
+export const rideBoostDuration = 2.15;
 // Rolling loss (m/s²), extra drag on rough ground, usable cornering acceleration.
 const surfaces = {
   paved: {rolling:.10, roughDrag:0, cornering:5.9},
@@ -16,6 +17,7 @@ const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
 
 export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlocks) {
   const electric = vehicle==='scooter';
+  const boostCap = electric ? 23 : 23.5;
   const maxSteer = (electric ? 54 : 35) * Math.PI / 180;
   const turningGrip = electric ? 1.65 : 1;
   const steeringResponse = electric ? 13 : 10;
@@ -27,7 +29,10 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
 
   function boost() {
     if (motion.speed <= 1) return;
-    motion.boostTime = 1.7;
+    // A distinct kick at the paint, followed by a sustained push. Brushing the
+    // next pad while charged can extend the boost but cannot stack the kick.
+    if (!motion.boostTime) motion.speed = Math.min(boostCap, motion.speed + 1.8);
+    motion.boostTime = rideBoostDuration;
     boostedRunout = true;
   }
 
@@ -85,15 +90,14 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const pushing = direction * uphill * Math.min(1,Math.abs(drive)/2) * clamp(1-speed/pushOffSpeed,0,1);
     const motorCap=electric?scooterMaxSpeed:19;
     const charged=motion.boostTime>0;
-    const boostCap=electric?19.2:20.5;
     // The painted strip pushes through the tires. The last half second eases
     // out and braking cuts the assist immediately, even in a corner.
-    const assist=charged ? 8.8*Math.min(1,motion.boostTime/.50)*clamp((boostCap-v)/3.2,0,1) : 0;
+    const assist=charged ? 12.4*Math.min(1,motion.boostTime/.45)*clamp((boostCap-v)/2.25,0,1) : 0;
     const a = (drive+pushing+assist)*(1-brake) - gravity*sinSlope - direction*(drag+braking);
     const next = v + a*h;
     // Crossing zero ends the roll. Starting in the other direction takes its own input.
     if (direction*next <= 0) return 0;
-    const limit=charged ? boostCap : boostedRunout ? Math.max(motorCap,v-1.8*h) : motorCap;
+    const limit=charged ? boostCap : boostedRunout ? Math.max(motorCap,v-2.5*h) : motorCap;
     return clamp(next,-1.4,limit);
   }
 
@@ -218,7 +222,9 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       const v = nextSpeed(motion.speed,h,pedal,brake,sprint);
       const speed = Math.abs(v);
       // Big handlebar angles for walking-speed U-turns; progressively wider arcs at speed.
-      const grip = surface.cornering*turningGrip*(1-.28*brake);
+      // Keep a boosted rider able to hold the course at the extra top speed.
+      const boostGrip = boostedRunout ? 1 + .35*clamp((speed-14)/8,0,1) : 1;
+      const grip = surface.cornering*turningGrip*boostGrip*(1-.28*brake);
       const steerLimit = Math.atan(wheelbase*grip / (speed*speed + wheelbase*grip/Math.tan(maxSteer)));
       const target = -turn*steerLimit;
       motion.steering += (target-motion.steering) * (1-Math.exp(-steeringResponse*h));

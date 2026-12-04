@@ -107,12 +107,19 @@
         <button id="fly-roll" type="button" aria-label="Barrel roll">Roll</button>
       </div>
       <button id="inspect-button" class="inspect-button" type="button" hidden><kbd>E</kbd><span></span></button>
-      <div id="active-route" hidden><span><strong id="route-title">Hodges to Ayres</strong><span id="route-status"></span></span><button id="end-route" type="button" aria-label="End guided walk">×</button></div>
-      <button id="challenge-hud" type="button" aria-label="View active challenge" hidden>
-        <span class="challenge-hud-head"><span id="challenge-hud-title"></span><span id="challenge-hud-count"></span></span>
-        <strong id="challenge-next"></strong>
-        <span class="challenge-readings"><span id="challenge-bearing" aria-hidden="true">↑</span><span id="challenge-distance"></span><span id="challenge-clock" hidden></span></span>
-      </button>
+      <div id="activity-overlays">
+        <div id="active-route" hidden><span><strong id="route-title">Hodges to Ayres</strong><span id="route-status"></span></span><button id="end-route" type="button" aria-label="End guided walk">×</button></div>
+        <button id="challenge-hud" type="button" aria-label="View active challenge" hidden>
+          <span class="challenge-hud-head"><span id="challenge-hud-title"></span><span id="challenge-hud-count"></span></span>
+          <strong id="challenge-next"></strong>
+          <span id="challenge-turn" hidden></span>
+          <span class="challenge-readings"><span id="challenge-bearing" aria-hidden="true">↑</span><span id="challenge-distance"></span><span id="challenge-cargo" hidden></span><span id="challenge-clock" hidden></span></span>
+        </button>
+        <section id="delivery-receipt" aria-label="Delivery complete" hidden>
+          <div role="status"><span id="delivery-heading"></span><strong id="delivery-reply"></strong></div>
+          <div class="delivery-actions"><button id="next-errand" type="button">Next errand</button><button id="keep-exploring" type="button">Keep exploring</button></div>
+        </section>
+      </div>
       <div id="toast" class="toast" role="status" hidden></div>
       <div class="scene-bottom">
         <div class="location-label"><span class="location-dot"></span><div class="location-readout"><span id="area-label"><span id="place-name">The Hill</span><span id="elevation-label" hidden><span class="location-separator"> · </span><span id="elevation-value"></span></span></span><span id="sound-cue" hidden></span></div></div>

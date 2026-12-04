@@ -1,3 +1,4 @@
+import {makeBoostSound} from './ride-boost-audio.js';
 import {recordedRate,soundClips} from './campus-audio-clips.js';
 import {hperLocal,hperPoint} from './hper.js';
 import {racketContacts} from './hper-rallies.js';
@@ -41,7 +42,7 @@ export function createCampusAudio({quarry=false}={}) {
   let nextMix=0,nextVoice=0,nextBird=0,nextBell=0,nextBeat=0,beat=0,oldGameTime;
   let bandLevel=0,portalLevel=0,inGym=false,bridgeEcho=0;
   let nextPose=0,landmarkCue=null,shortCue=null,cueText='';
-  const layers=new Map(),shots=new Set();
+  const layers=new Map(),shots=new Set(),boostSounds=new Map();
   const silent=()=>muted||paused||!playing||pageGone||globalThis.document?.hidden;
   const panNode=()=>context.createStereoPanner?.()??context.createGain();
   function approach(param,value,time=.08) {
@@ -373,6 +374,21 @@ export function createCampusAudio({quarry=false}={}) {
       cueText=cue.name+' · '+direction;
     }else cueText='';
   }
+  function rideBoost(vehicle){
+    if(!activated||silent()||!volume||context?.state!=='running')return;
+    if(!boostSounds.has(vehicle)){
+      const samples=makeBoostSound(22050,vehicle);
+      const buffer=context.createBuffer(1,samples.length,22050);
+      buffer.getChannelData(0).set(samples);
+      boostSounds.set(vehicle,buffer);
+    }
+    const source=context.createBufferSource(),level=context.createGain();
+    source.buffer=boostSounds.get(vehicle);
+    level.gain.value=.24;
+    source.connect(level);level.connect(master);shots.add(source);
+    source.onended=()=>{shots.delete(source);source.disconnect();level.disconnect();};
+    source.start();
+  }
   function streetSound(source,kind,viewer){
     if(!bank||silent()||context.state!=='running'||viewer.travelMode==='fly')return;
     const gain=falloff(Math.hypot(source.x-viewer.x,source.z-viewer.z,source.y-viewer.y),2,14)*.036;
@@ -381,5 +397,5 @@ export function createCampusAudio({quarry=false}={}) {
     one('joint',gain,point,now,kind==='bus'?.62:1.32,master,0,kind==='bus'?'Bus doors':'Facilities cart ladder');
     one('joint',gain*.53,point,now+(kind==='bus'?.19:.085),kind==='bus'?.78:1.08);
   }
-  return {unlock,setPaused,setMuted,setVolume,update,streetSound,cue:()=>silent()||!volume?'':cueText};
+  return {unlock,setPaused,setMuted,setVolume,update,rideBoost,streetSound,cue:()=>silent()||!volume?'':cueText};
 }

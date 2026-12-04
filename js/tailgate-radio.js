@@ -57,7 +57,7 @@ export function createTailgateRadio(){
     const frame=document.createElement('iframe');
     frame.title='Rocky Top performed by Floodgate Operators';frame.allow='autoplay; encrypted-media';
     frame.src=widgetUrl;frame.referrerPolicy='strict-origin-when-cross-origin';
-    panel.append(head,frame);document.getElementById('stage').append(panel);
+    panel.append(head,frame);document.getElementById('activity-overlays').append(panel);
     function unavailable(){
       if(!frame.isConnected)return;
       playing=false;ready=false;clearTimeout(repeat);
