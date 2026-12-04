@@ -1,0 +1,86 @@
+import {campusWays} from './campus-ways.js';
+import {points} from './geography.js';
+import {makePath,along,nearestOnSegment} from './campus-surfaces.js';
+
+// Ordered runs of the same OSM carriageways used by the street renderer. A
+// tuple selects part of a way or follows a two-way street in reverse.
+const circuits={
+  union:[
+    1430899222,686489223,[826542444,3,0],19527973,256623207,1243174975,1243174974,826542445,
+    19527975,1311492332,1311492331,1311492330,1311492329,[1028729953,2,0],19523782
+  ],
+  athletics:[
+    [1312011829,8,0],1362619339,1362619337,[19542360,0,3],[1430899218,5,25]
+  ],
+  cumberland:[
+    1073661104,[827216456,3,0],[1256973143,5,0],[827216458,16,6],[830696984,7,48],829539266,1252752838
+  ]
+};
+const waysById=new Map(campusWays.map(w=>[w.id,w]));
+const mod=(n,m)=>(n%m+m)%m;
+export function routePose(route,station){
+  const at=along(route,mod(station,route.length));
+  return {...at,yaw:Math.atan2(at.nz,-at.nx)};
+}
+export function nearestStation(route,x,z){
+  let best={dist:Infinity,station:0};
+  for(const seg of route.segments){
+    const p=nearestOnSegment(seg,x,z);
+    if(p.dist<best.dist)best={dist:p.dist,station:p.at};
+  }
+  return best;
+}
+export function trafficRoutes(){
+  const result={};
+  for(const [name,runs] of Object.entries(circuits)){
+    const coords=[];
+    for(const run of runs){
+      const [id,first=0,last]=Array.isArray(run)?run:[run];
+      const way=waysById.get('w'+id),end=last??(way.points.length-1),step=Math.sign(end-first);
+      // Positive offset is on the driver's right in east/south coordinates.
+      const lane=way.tags?.oneway==='yes' ? (way.width>5&&way.name!=='Andy Holt Avenue'?1.25:0)
+        : way.width>=12?4.15:Math.min(1.65,way.width*.25);
+      for(let i=first;i!==end;i+=step){
+        const [x,z]=way.points[i],next=way.points[i+step],dx=next[0]-x,dz=next[1]-z,len=Math.hypot(dx,dz);
+        if(len>.05)coords.push({x,z,dx:dx/len,dz:dz/len,width:lane});
+      }
+    }
+    const vertices=coords.map((v,i)=>{
+      const p=coords[(i+coords.length-1)%coords.length],miter=Math.max(1.0,1+p.dx*v.dx+p.dz*v.dz);
+      return [v.x-(p.dz*p.width+v.dz*v.width)/miter,v.z+(p.dx*p.width+v.dx*v.width)/miter];
+    });
+    // Round junctions inside the carriageway; cars turn through a short arc.
+    const corners=[];
+    for(const [i,b] of vertices.entries()){
+      const a=vertices[mod(i-1,vertices.length)],c=vertices[(i+1)%vertices.length];
+      const inset=(p)=>{const dx=p[0]-b[0],dz=p[1]-b[1],d=Math.hypot(dx,dz),f=Math.min(.36,3/Math.max(.01,d));return [b[0]+f*dx,b[1]+f*dz];};
+      const s=inset(a),e=inset(c);
+      for(const t of [0,.5,1]){
+        const u=1-t;corners.push([u*u*s[0]+2*t*u*b[0]+t*t*e[0],u*u*s[1]+2*t*u*b[1]+t*t*e[1]]);
+      }
+    }
+    corners.push(corners[0]);
+    const route=makePath({name,points:corners});
+    route.crossings=[];
+    for(const w of campusWays){
+      if(w.tags?.footway!=='crossing'||w.bridge)continue;
+      // Intersect the paint's centreline with this traffic lane, so nearby
+      // parallel crossings across the median cannot stop the wrong traffic.
+      for(let i=1;i<w.points.length;i++){
+        const [x,z]=w.points[i-1],dx=w.points[i][0]-x,dz=w.points[i][1]-z;
+        for(const seg of route.segments){
+          if(Math.max(x,x+dx)<Math.min(seg.ax,seg.bx)||Math.min(x,x+dx)>Math.max(seg.ax,seg.bx)||
+             Math.max(z,z+dz)<Math.min(seg.az,seg.bz)||Math.min(z,z+dz)>Math.max(seg.az,seg.bz))continue;
+          const cross=seg.ux*dz-seg.uz*dx;
+          if(Math.abs(cross)<.001)continue;
+          const sx=x-seg.ax,sz=z-seg.az,d=(sx*dz-sz*dx)/cross,t=(sx*seg.uz-sz*seg.ux)/cross;
+          if(d>=0&&d<=seg.length&&t>=0&&t<=1)route.crossings.push(seg.start+d);
+        }
+      }
+    }
+    result[name]=route;
+  }
+  const marker=points.find(p=>p.name==='Volunteer Blvd.@Middle Dr. Nb');
+  result.union.stop=nearestStation(result.union,marker.x,marker.z).station-3;
+  return result;
+}

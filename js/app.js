@@ -1,0 +1,1418 @@
+import {extendCampusTravel,onCampusMap,onQuarryMap,crossesDistrict,trailPoints,quarryLocalTrail,trailLength,trailPosition,regionalBounds,travelSign} from './quarry-connection.js';
+import {buildings as campusFootprints} from './campus-footprints.js';
+import * as THREE from './three.module.min.js';
+import { campusBuildSteps, landmarks as campusLandmarks } from './campus.js';
+import { directory, closestDirectoryEntry, buildingView, walkerRoutes } from './navigation.js';
+import { terrainDatumM } from './elevation.js';
+import * as geography from './geography.js';
+import { exteriorProfiles,buildingName } from './campus-profiles.js';
+import { roofHeights } from './roof-heights.js';
+import { canopy } from './canopy.js';
+import { neylandWalk } from './neyland-walk.js';
+import * as hardscapeSurvey from './hardscape-survey.js';
+import * as streetSurvey from './campus-street-survey.js';
+import * as medianSurvey from './campus-street-medians.js';
+import * as westDeckSurvey from './west-deck-survey.js';
+import * as groundSurvey from './ground-survey.js';
+import {districtCover} from './district-ground-cover.js';
+import { hillWalk } from './walk-route.js';
+import { addWalkers } from './walkers.js';
+import { guides as campusGuides } from './guide.js';
+import { drawMap, mapPoint } from './campus-map.js';
+import {createCampusTraffic} from './campus-traffic.js';
+import {createScooterEncounters} from './scooter-encounters.js';
+import { createTraveler, angleDifference } from './traveler.js';
+import { createFollowCamera } from './follow-camera.js';
+import { createLookControls } from './look-controls.js';
+import { createFlight } from './flight-physics.js';
+import { advanceDrop, startDrop } from './ground-drop.js';
+import { hperId, hperPoint } from './hper.js';
+import { ROBINSON_ID } from './robinson-layout.js';
+import { ROBINSON_DEDICATION } from './robinson-lobby.js';
+import { campusHorizon, campusSun, createPosterSky } from './smokies-sky.js';
+import { createCampusAudio } from './campus-audio.js';
+import { createFieldGuideRail } from './field-guide-rail.js';
+import { applyPosterInks } from './smokies-ink.js';
+
+const get = (id) => document.getElementById(id);
+const stage = get('stage');
+const canvas = get('scene');
+const miniCanvas = get('minimap');
+const mapCanvas = get('map-canvas');
+const mapDialog = get('map-dialog');
+const guideDialog = get('guide-dialog');
+const helpDialog = get('help-dialog');
+const intro = get('intro');
+const inspectButton = get('inspect-button');
+const joystick = get('touch-move');
+const touchQuery = matchMedia('(pointer: coarse)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const player = { x: 0, z: 30, yaw: 0, pitch: 0.02, altitude: 0, fallSpeed: null };
+let walkAirX = 0, walkAirZ = 0;
+const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ']);
+const keys = new Set();
+const stick = { x: 0, z: 0, id: null };
+const arrival = new URL(location.href);
+const initialView = arrival.searchParams.get('view');
+// Keep old bookmarks at their original destination in the shared scene.
+if (arrival.searchParams.has('mood')) {
+  arrival.searchParams.delete('mood');
+  try { history.replaceState(history.state, '', arrival); } catch {}
+}
+const atQuarry = initialView === 'quarry-trail' || initialView === 'quarry';
+const guideRail = createFieldGuideRail(get('field-notes'), get('guide-toggle'), get('guide-fold'));
+const atmosphereKey = 'rocky-top-walkabout:atmosphere:v1';
+const soundButton = get('campus-sound');
+const defaultVolume = .75;
+let volume = defaultVolume, soundOn = true, soundDirections = false;
+try {
+  const saved = JSON.parse(localStorage.getItem(atmosphereKey));
+  if (Number.isFinite(saved?.volume)) volume = Math.max(0, Math.min(1, saved.volume));
+  soundOn = saved?.soundOn !== false && volume > 0;
+  soundDirections = saved?.soundDirections === true;
+} catch {}
+const audio = createCampusAudio({quarry: atQuarry});
+let audioReady = false;
+audio.setMuted(!soundOn);
+audio.setVolume(volume);
+const progressKey = atQuarry ? 'rocky-top-walkabout:quarry:visited:v1' : 'rocky-top-walkabout:visited:v1';
+let district, guides = campusGuides, visited = new Set();
+let renderer, camera, scene, campus, updateWalkers;
+let traveler, followCamera, flight, traffic;
+const encounters=createScooterEncounters();
+const activityViewer={x:0,y:0,z:0,floorY:0,heading:0,speed:0,travelMode:'walk'};
+let baseFov = 60, flightLift = 0, liftPointer = null;
+let liftPulseTimer;
+let flightPaused = false;
+let eyeFloor = NaN;
+let active = false;
+let flying = false;
+let riding = false;
+let rideType = 'bike';
+let orbitHold = 0;
+let nearest = null;
+let selected = 'ayres';
+let lastFrame = 0;
+let lastMap = 0;
+let lastPosition = '';
+let followHeading = true;
+let throttleHeld = false;
+let centering = null;
+let toastTimer;
+const cameraPrefsKey = 'rocky-top-walkabout:camera:v1';
+const cameraPrefs = readCameraPreferences();
+const look = createLookControls(canvas, {
+  enabled: () => active && !document.hidden && !document.querySelector('dialog[open]'),
+  manualEnabled: () => cameraPrefs.freeLook,
+  preferences: () => cameraPrefs,
+  onLook: turnView,
+  onLockChange: refreshLookHints,
+});
+
+function readCameraPreferences() {
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(cameraPrefsKey)); } catch {}
+  return {
+    freeLook: saved?.freeLook === true,
+    sensitivity: Number.isFinite(saved?.sensitivity) ? THREE.MathUtils.clamp(saved.sensitivity,.5,2) : 1,
+    invertY: saved?.invertY === true,
+    follow: saved?.follow !== false,
+  };
+}
+
+function refreshLookHints() {
+  const touch = touchQuery.matches;
+  const manual = cameraPrefs.freeLook;
+  get('look-hint').hidden = !manual;
+  get('center-view').hidden = !manual;
+  get('look-hint').textContent = look.locked ? 'Move mouse to look · Esc for cursor' :
+    look.canLock ? 'Drag or click to look' : 'Drag to look';
+  get('look-instructions').textContent = manual
+    ? touch ? 'Swipe the scene to look around. Tap Center view to look ahead again.' :
+      'Drag the scene or pan with two fingers on a trackpad to look around. ' +
+      (look.canLock ? 'You can also click for mouse look and press Esc to release the cursor. ' : '') +
+      'Press C to look ahead again.'
+    : 'The camera follows Davy as he turns.';
+  get('touch-hint').textContent = (flying ? 'Stick to fly' : riding ? 'Stick to steer · Pull back to brake' : 'Push up to walk · Left or right to turn') +
+    (manual ? ' · Swipe to look' : '');
+}
+
+function turnView(yawDelta, pitchDelta) {
+  player.yaw += yawDelta;
+  player.pitch = THREE.MathUtils.clamp(player.pitch + pitchDelta, -1.35, 1.35);
+  centering = null;
+  followHeading = false;
+  orbitHold = .8;
+}
+
+function centerView() {
+  if (!active) return;
+  followHeading = true;
+  orbitHold = 0;
+  centering = true;
+  if (reducedMotion.matches) updateCenter(0);
+}
+
+function updateCenter(dt) {
+  if (!centering) return;
+  const yaw = flying ? flight.state.yaw : traveler.motion.yaw;
+  const pitch = flying ? -.24 + flight.state.pitch*.66 : .06;
+  const blend = reducedMotion.matches ? 1 : -Math.expm1(-13*dt);
+  const turn = angleDifference(player.yaw, yaw), tilt = pitch - player.pitch;
+  player.yaw += turn*blend;
+  player.pitch += tilt*blend;
+  if (blend === 1 || Math.abs(turn)+Math.abs(tilt) < .003) centering = null;
+}
+
+function shouldFollow(steer, throttle) {
+  if (!cameraPrefs.freeLook) return !centering;
+  const starting = throttle > .12 && !throttleHeld;
+  throttleHeld = throttle > .12;
+  // Keep the chosen view while coasting or holding a straight course.
+  // A fresh throttle or steering input asks the camera to follow again.
+  if (!look.dragging && (starting || Math.abs(steer) > .12)) followHeading = true;
+  return cameraPrefs.follow && followHeading && !look.dragging && !orbitHold && !centering;
+}
+const walks = {
+  ayres: { title:'Hodges to Ayres', points:hillWalk, legs:[
+    [130,'Follow Pedestrian Walkway'],[220,'Pass the Haslam terrace'],[320,'Cross the bridge by the Student Union'],
+    [355,'Approach the steps beside Burchfiel'],[391,'Climb the divided west steps'],
+    [419,'Pass under the Hesler–Austin Peay connector'],[Infinity,'Follow the lawn path to Ayres']] },
+  neyland: { title:'Hodges to Neyland', points:neylandWalk, legs:[
+    [110,'Follow Pedestrian Walkway from Hodges'],[151,'Bear right at the circular plaza before the bridge'],
+    [232,'Follow the curve downhill through Blueberry Falls'],[245,'Descend the concrete steps'],
+    [268,'Continue past the Student Union toward Fulmer Way'],[292,'Turn right toward the marked crossing'],
+    [304,'Cross Phillip Fulmer Way'],[330,'Follow the plaza sidewalk toward the stadium'],
+    [Infinity,'Cross the forecourt toward the Gate 21 arches']] },
+};
+for (const walk of Object.values(walks)) {
+  walk.distance = [0];
+  walk.points.slice(1).forEach(([x,z],i)=>{
+    const last=walk.points[i];
+    walk.distance.push(walk.distance[i]+Math.hypot(x-last[0],z-last[1]));
+  });
+}
+let guided = null;
+let trailDestination=null,leavingDistrict=false;
+let mapAerial = false;
+const fullMapView = { full: true, zoom: 1, cx: 25, cz: 75 };
+let skyDome, sunLight;
+let shadowX = Infinity, shadowZ = Infinity, shadowRadius = 0;
+const buttons = new Map();
+const mapMarkers = new Map();
+let landmarks = campusLandmarks.map(stop => ({...stop, title: guides[stop.id].title}));
+
+function readProgress() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(progressKey) ?? '[]');
+    return new Set(Array.isArray(stored) ? stored.filter((id) => Object.hasOwn(guides, id)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+const afternoonSun = new THREE.Vector3(...campusSun);
+const lightRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),afternoonSun).normalize();
+const lightUp = new THREE.Vector3().crossVectors(afternoonSun,lightRight).normalize();
+
+function placeSunShadow(ground) {
+  const radius=flying ? 310 : 135;
+  const ahead=flying ? Math.min(165,Math.max(0,player.altitude)*.88) : 0;
+  const x=player.x-ahead*Math.sin(player.yaw),z=player.z-ahead*Math.cos(player.yaw);
+  if(radius===shadowRadius && Math.hypot(x-shadowX,z-shadowZ)<(flying?80:36)) return;
+  shadowX=x;shadowZ=z;
+  const camera=sunLight.shadow.camera;
+  if(radius!==shadowRadius){
+    Object.assign(camera,{left:-radius,right:radius,top:radius,bottom:-radius,far:flying?1080:585});
+    camera.updateProjectionMatrix();
+    shadowRadius=radius;
+  }
+  const focus=sunLight.target.position.set(x,ground,z);
+  // Keep stationary window frames and rail shadows on the same shadow-map
+  // pixels when the map follows the player across the next block.
+  const pitch=radius*2/sunLight.shadow.mapSize.x;
+  for(const axis of [lightRight,lightUp]){
+    const offset=focus.dot(axis);
+    focus.addScaledVector(axis,Math.round(offset/pitch)*pitch-offset);
+  }
+  sunLight.position.copy(focus).addScaledVector(afternoonSun,flying ? 1.85 : 1);
+  renderer.shadowMap.needsUpdate=true;
+}
+function makeAtmosphere() {
+  const sun = new THREE.DirectionalLight(0xffdaa8, 3.17);
+  sunLight = sun;
+  sun.position.copy(afternoonSun);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -135, right: 135, top: 135, bottom: -135, near: 1, far: 585 });
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.12;
+  sun.shadow.radius = 2.6;
+  const fill = new THREE.HemisphereLight(0xb1d4db, 0x77918b, 1.64);
+  scene.fog = new THREE.FogExp2(campusHorizon, .00039);
+  skyDome = createPosterSky(THREE);
+  scene.add(sun, sun.target, fill, skyDome);
+}
+
+async function initializeWorld(showStage) {
+  try {
+    await showStage(21, 'Lighting the Smokies sky');
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(60, 1, 0.18, 8200);
+    camera.rotation.order = 'YXZ';
+    makeAtmosphere();
+    const steps = district ? district.buildSteps(THREE, scene) : campusBuildSteps(THREE, scene);
+    let step = steps.next();
+    while (!step.done) {
+      await showStage(...step.value);
+      step = steps.next();
+    }
+    campus = district ? step.value : extendCampusTravel(THREE,scene,step.value);
+    if(district)travelSign(THREE,scene,-30,campus.surfaceHeight(-30,-247),-247,.35,'UT campus','Via Cherokee Trail');
+    await showStage(86, 'Getting Davy and his rides ready');
+    flight = createFlight(campus);
+    followCamera = createFollowCamera(THREE, scene, camera);
+    traveler = createTraveler(THREE, scene, campus, followCamera.groundContactY);
+    const paths = district ? campus.pedestrianRoutes : walkerRoutes(campus.landmarks, campus.canStand);
+    if (paths?.length) {
+      updateWalkers = addWalkers(THREE, scene, campus.surfaceHeight, paths, followCamera.groundContactY, {quarry: atQuarry});
+      updateWalkers(0, campus.spawn);
+    }
+    if(!district)traffic=createCampusTraffic(THREE,scene,campus.surfaceHeight);
+    await showStage(92, 'Inking the scenery');
+    applyPosterInks(THREE, scene);
+    resetPosition();
+    await showStage(96, 'Drawing the first view');
+    resize();
+    get('start-button').disabled = false;
+    get('intro-walk').disabled = false;
+    get('intro-neyland').disabled = false;
+  } catch (error) {
+    console.error('Campus rendering could not start.', error);
+    renderer?.dispose();
+    campus = null;
+    renderer = null;
+    canvas.hidden = true;
+    intro.hidden = true;
+    get('load-error').hidden = false;
+    get('map-instructions-text').textContent = 'Choose a landmark to open its field guide.';
+  }
+}
+
+function resize() {
+  if (renderer) {
+    const { clientWidth: width, clientHeight: height } = stage;
+    if (width && height) {
+      camera.aspect = width / height;
+      camera.fov = baseFov = width <= 560 ? 71 : 60;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height, false);
+      renderFrame();
+    }
+  }
+  refreshMaps();
+}
+
+function resetPosition() {
+  stopGuidedWalk();
+  const spawn = campus.spawn;
+  Object.assign(player, { pitch: 0.08, altitude: 0 }, spawn);
+  player.floorY = campus.surfaceHeight(player.x, player.z);
+  eyeFloor = player.floorY;
+  resetTraveler();
+  selected = landmarks[0].id;
+}
+
+function resetTraveler() {
+  encounters.reset();
+  player.fallSpeed = null;
+  walkAirX = walkAirZ = 0;
+  traveler.reset(player.yaw);
+  followCamera.reset();
+  orbitHold = 0;
+  followHeading = true;
+  throttleHeld = false;
+  centering = null;
+}
+
+function renderFrame(dt = 0) {
+  const ground = flying ? campus.groundHeight(player.x, player.z) : player.floorY;
+  if (!Number.isFinite(eyeFloor) || flying || player.fallSpeed != null || Math.abs(ground-eyeFloor)>1.2) eyeFloor=ground;
+  else eyeFloor += (ground-eyeFloor) * (1-Math.exp(-dt*17));
+  const y = eyeFloor + 1.72 + player.altitude;
+  skyDome.position.set(player.x, y, player.z);
+  placeSunShadow(ground);
+  let showTraveler = active;
+  const flightView = active && flying;
+  const fov = baseFov + (flightView && !reducedMotion.matches ? 5*flight.state.boost : 0);
+  if (Math.abs(camera.fov-fov) > .025 || (!flightView && camera.fov !== baseFov)) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+  if (active) {
+    const clearance = followCamera.update({x:player.x,z:player.z,floorY:flying?flight.state.y:eyeFloor,yaw:player.yaw,
+      pitch:player.pitch,riding,flying,dt,speed:flying?flight.state.speed:traveler.motion.speed,
+      bank:flying&&!reducedMotion.matches?flight.state.bank:0});
+    showTraveler = clearance > .55;
+  } else {
+    camera.position.set(player.x, y, player.z);
+    camera.rotation.set(player.pitch, player.yaw, 0);
+  }
+  if (flightView) traveler.renderFlight(player,flight.state,showTraveler,dt);
+  else traveler.render(player,riding,showTraveler,dt,riding && rideType==='scooter');
+  campus.setDetail?.(player.x,player.z,camera.position.y);
+  renderer.render(scene, camera);
+}
+
+let lastBackdropFrame=0;
+let lastSurfaceCheck = -Infinity, audioSurface = 'paved', nearbyVoices = [];
+const listenerForward = new THREE.Vector3(), listenerUp = new THREE.Vector3();
+let campusTime = 0, crowdX = -Infinity, crowdZ = -Infinity;
+function trafficSound(source,kind){audio.streetSound(source,kind,activityViewer);}
+function frame(now) {
+  if (!renderer) return;
+  const dt = Math.min((now - (lastFrame || now)) / 1000, 0.1);
+  lastFrame = now;
+  const unobstructed=document.visibilityState==='visible'&&!document.querySelector('dialog[open]');
+  if (unobstructed&&(active||now-lastBackdropFrame>=100)) {
+    const oldX = player.x, oldZ = player.z, oldY = player.altitude;
+    const before={x:oldX,y:player.floorY,z:oldZ};
+    if(active && !(flying && flightPaused))updatePlayer(dt);
+    else lastBackdropFrame=now;
+    if(active && crossesDistrict(atQuarry,player.x,player.z)){
+      crossDistrict();
+      return;
+    }
+    campus.update?.(now / 1000);
+    if (active && !reducedMotion.matches) campusTime += dt;
+    Object.assign(activityViewer,{x:player.x,z:player.z,y:flying?flight.state.y:player.floorY,
+      floorY:flying?flight.state.y:player.floorY,heading:traveler.motion.yaw,yaw:player.yaw,
+      speed:flying?flight.state.speed:traveler.motion.speed,travelMode:flying?'fly':riding?rideType:'walk'});
+    if (!reducedMotion.matches || Math.hypot(player.x-crowdX, player.z-crowdZ) > 12) {
+      updateWalkers?.(campusTime, activityViewer);
+      crowdX = player.x; crowdZ = player.z;
+    }
+    const people=updateWalkers?.targets()??[];
+    traffic?.update(active&&!reducedMotion.matches?dt:0,activityViewer,people,trafficSound);
+    if(active&&riding&&rideType==='scooter'&&!flying){
+      const hit=encounters.update(dt,before,activityViewer,traveler.motion.yaw,[people,traffic?.targets()]);
+      if(hit){
+        const speed=Math.abs(traveler.motion.speed);
+        if(hit.fraction<1&&player.fallSpeed==null){
+          const x=oldX+(player.x-oldX)*hit.fraction,z=oldZ+(player.z-oldZ)*hit.fraction;
+          if(campus.canStand(x,z,player.floorY)){player.x=x;player.z=z;player.floorY=campus.surfaceHeight(x,z,player.floorY);}
+        }
+        traveler.stumble(hit,player,speed,reducedMotion.matches);
+        get('scooter-pace').textContent='0';
+      }
+    }
+    renderFrame(dt);
+    if (active) {
+      const moved = Math.hypot(player.x-oldX, player.z-oldZ, flying ? player.altitude-oldY : 0);
+      const speed = dt > 0 ? moved / dt : 0;
+      guideRail.update(now, speed);
+      if (soundOn && audioReady) {
+        // Surface queries also inspect bridges and stair treads. Sample only
+        // while travelling, at a slower cadence than rendering or physics.
+        if (now-lastSurfaceCheck >= 180) {
+          if (!flying && speed > .05) audioSurface = campus.bikeSurface(player.x,player.z,player.floorY);
+          nearbyVoices = updateWalkers?.voicesNear(player.x, player.z);
+          lastSurfaceCheck = now;
+        }
+        camera.getWorldDirection(listenerForward);
+        listenerUp.setFromMatrixColumn(camera.matrixWorld, 1);
+        audio.update(dt, {
+          x: player.x, z: player.z, y: flying ? flight.state.y : player.floorY,
+          yaw: Math.atan2(-listenerForward.x, -listenerForward.z), forward: listenerForward, up: listenerUp,
+          speed, travelMode: flying ? 'fly' : riding ? rideType : 'walk', surface: audioSurface,
+          active, airborne: flying || player.fallSpeed != null, time: now / 1000, altitudeAboveGround: player.altitude,
+          insideGym: !flying && campus.inHperGym?.(player.x,player.z),
+          insideLobby: !flying && campus.inRobinsonLobby?.(player.x,player.z),
+          voices: nearbyVoices, birdPerches: campus.birdPerches,
+        });
+        if (soundDirections) showSoundCue(audio.cue());
+      }
+    }
+    if (active && now - lastMap > 80) {
+      const position = [player.x.toFixed(1), player.z.toFixed(1), player.yaw.toFixed(2), Math.round(flying?flight.state.y:player.floorY)].join('/');
+      if (position !== lastPosition) {
+        lastPosition = position;
+        refreshHud();
+        refreshMaps();
+      }
+      lastMap = now;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+function walkStep(x, z) {
+  if (!campus.canStand(x, z, player.floorY)) return false;
+  const nextFloor = campus.surfaceHeight(x, z, player.floorY);
+  const rise=nextFloor-player.floorY;
+  if (!Number.isFinite(rise)) return false;
+  if (player.fallSpeed != null) {
+    // A bank can meet our feet between two gravity steps. A higher face
+    // still stops horizontal movement and leaves us free to fall beside it.
+    if (rise > .10) return false;
+    if (rise >= 0) {
+      player.floorY = nextFloor;
+      player.fallSpeed = null;
+    }
+  } else if (rise < -.36) {
+    startDrop(player);
+  } else {
+    if (rise>.46 && !campus.crossesPavingJoin?.(player.x,player.z,player.floorY,x,z,nextFloor)) return false;
+    player.floorY = nextFloor;
+  }
+  player.x = x;
+  player.z = z;
+  return true;
+}
+
+function stickAxis(value) {
+  // Thumb drift around the centre should leave the traveler free to coast.
+  return Math.sign(value)*Math.max(0,Math.abs(value)-.10)/.90;
+}
+
+function updatePlayer(dt) {
+  orbitHold = Math.max(0, orbitHold - dt);
+  updateCenter(dt);
+  const up = keys.has('ArrowUp') || keys.has('KeyW');
+  const down = keys.has('ArrowDown') || keys.has('KeyS');
+  const right = keys.has('ArrowRight') || keys.has('KeyD');
+  const left = keys.has('ArrowLeft') || keys.has('KeyA');
+  const forward = THREE.MathUtils.clamp(Number(up) - Number(down) - stickAxis(stick.z),-1,1);
+  const steer = THREE.MathUtils.clamp(Number(right) - Number(left) + stickAxis(stick.x),-1,1);
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  if (flying) {
+    const lift = THREE.MathUtils.clamp(Number(keys.has('Space'))-Number(keys.has('KeyQ'))+flightLift,-1,1);
+    flight.update(player,dt,{throttle:forward,turn:steer,lift,boost:run || stick.z<-.88});
+    const mph = String(Math.round(flight.state.speed*2.23694));
+    if (get('fly-pace').textContent!==mph) get('fly-pace').textContent=mph;
+    if (shouldFollow(steer, forward) && !flight.state.hover) {
+      player.yaw += angleDifference(player.yaw,flight.state.yaw)*-Math.expm1(-5*dt);
+      const chasePitch = -.24 + flight.state.pitch*.66;
+      player.pitch += (chasePitch-player.pitch)*-Math.expm1(-3*dt);
+    }
+    return;
+  }
+  if (riding) {
+    const throttle = traveler.recovering ? 0 : forward;
+    const brake = Number(keys.has('Space') || traveler.recovering);
+    const ride = rideType==='scooter' ? traveler.scoot : traveler.ride;
+    const turn = ride(player,dt,throttle,steer,run,brake);
+    if (shouldFollow(steer, throttle)) {
+      // Track normal steering immediately, but ease through a sudden wall deflection.
+      player.yaw += THREE.MathUtils.clamp(turn,-2*dt,2*dt);
+      player.yaw += angleDifference(player.yaw,traveler.motion.yaw) * -Math.expm1(-5*dt);
+    }
+    const mph = String(Math.round(Math.abs(traveler.motion.speed)*2.23694));
+    const pace = get(rideType+'-pace');
+    if (pace.textContent !== mph) pace.textContent = mph;
+    return;
+  }
+  const turn = -steer * dt * 1.85;
+  traveler.motion.yaw += turn;
+  if (!centering && (!cameraPrefs.freeLook || followHeading)) {
+    player.yaw += turn;
+    player.yaw += angleDifference(player.yaw,traveler.motion.yaw) * -Math.expm1(-8*dt);
+  }
+  if (!dt || (!forward && player.fallSpeed == null)) {
+    traveler.walk(0,0,dt);
+    return;
+  }
+  const speed = forward < 0 ? 1.45 : run ? 5.6 : 1.9;
+  const midYaw = traveler.motion.yaw - turn * .5;
+  const vx = -Math.sin(midYaw) * forward * speed;
+  const vz = -Math.cos(midYaw) * forward * speed;
+  const steps = Math.max(1,Math.ceil(dt * Math.max(60,Math.hypot(walkAirX,walkAirZ)/.13)));
+  const h = dt / steps;
+  const oldX = player.x, oldZ = player.z;
+  for (let index = 0; index < steps; index++) {
+    const dropping = player.fallSpeed != null;
+    const dx = (dropping ? walkAirX : vx) * h;
+    const dz = (dropping ? walkAirZ : vz) * h;
+    const fromX = player.x, fromZ = player.z;
+    const toX = fromX + dx, toZ = fromZ + dz;
+    if(!walkStep(toX,toZ) && dx && dz){
+      // Try the intended line first through angled openings. At a wall
+      // keep the component parallel to it so the player can slide along.
+      walkStep(toX,player.z);
+      walkStep(player.x,toZ);
+    }
+    if (player.fallSpeed != null) {
+      walkAirX = (player.x-fromX)/h;
+      walkAirZ = (player.z-fromZ)/h;
+      advanceDrop(player,campus,h);
+    }
+  }
+  traveler.walk(player.x-oldX, player.z-oldZ, dt);
+  if (player.fallSpeed != null) traveler.motion.moving = false;
+  else walkAirX = walkAirZ = 0;
+}
+
+function start(focus = true) {
+  if (!renderer) return;
+  active = true;
+  guideRail.start();
+  syncSoundPause();
+  intro.hidden = true;
+  get('view-controls').hidden = false;
+  joystick.hidden = !touchQuery.matches;
+  refreshHud();
+  if (focus) {
+    renderFrame();
+    canvas.focus({ preventScroll: true });
+  }
+}
+
+function landingSpot() {
+  // Over a roof or the river, favor the nearest walkable ground in the direction of travel.
+  for (let radius=0; radius<=180; radius+=4) {
+    const samples = radius===0 ? 1 : Math.max(10,Math.ceil(radius*.35));
+    for (let i=0;i<samples;i++) {
+      const a = flight.state.yaw+2*Math.PI*i/samples;
+      const x = player.x-radius*Math.sin(a), z = player.z-radius*Math.cos(a);
+      const floorY=campus.landingHeight?.(x,z,flight.state.y);
+      if (!campus.canStand(x,z,floorY)) continue;
+      const ceiling=campus.flightCeiling?.(x,z,floorY);
+      if (ceiling===undefined || flight.state.y<ceiling) return {x,z,floorY:floorY ?? campus.surfaceHeight(x,z)};
+    }
+  }
+  const nearest = landmarks.reduce((a,b) => Math.hypot(a.viewX-player.x,a.viewZ-player.z) <
+    Math.hypot(b.viewX-player.x,b.viewZ-player.z) ? a : b);
+  return {x:nearest.viewX,z:nearest.viewZ,floorY:campus.surfaceHeight(nearest.viewX,nearest.viewZ,nearest.viewY)};
+}
+
+function setTravelMode(mode) {
+  if (!renderer || mode === (flying ? 'fly' : riding ? rideType : 'walk')) return;
+  followHeading = true;
+  centering = null;
+  throttleHeld = false;
+  orbitHold = 0;
+  let message = '';
+  encounters.reset();
+  let carriedSpeed = 0, heading = traveler.motion.yaw;
+  if (player.fallSpeed != null) {
+    if (riding) {
+      carriedSpeed = traveler.motion.speed;
+      walkAirX = -Math.sin(heading)*carriedSpeed;
+      walkAirZ = -Math.cos(heading)*carriedSpeed;
+    } else {
+      const speed = Math.hypot(walkAirX,walkAirZ);
+      const backing = walkAirX*Math.sin(heading)+walkAirZ*Math.cos(heading)>0;
+      carriedSpeed = backing ? -speed : speed;
+      if (speed > .001) heading = Math.atan2(-walkAirX,-walkAirZ) + (backing ? Math.PI : 0);
+    }
+  }
+  if (flying && mode !== 'fly') {
+    Object.assign(player,landingSpot());
+    eyeFloor = player.floorY;
+    player.yaw = flight.state.yaw;
+    player.pitch = .02;
+    resetTraveler();
+  }
+  if (mode === 'fly') {
+    if(guided)stopGuidedWalk();
+    const speed = Math.max(0,traveler.motion.speed);
+    flight.launch(player,{speed,yaw:traveler.motion.yaw});
+    player.fallSpeed = null;
+    flightPaused = false;
+    player.pitch = -.24;
+    orbitHold = 0;
+    message = touchQuery.matches ? 'Steer with your thumb · Push fully forward to boost' : '← → to bank · Space to climb · Q to dive';
+  }
+  flying = mode === 'fly';
+  riding = mode === 'bike' || mode === 'scooter';
+  if (riding) rideType = mode;
+  if (!flying) player.altitude = 0;
+  if (riding) {
+    traveler.reset(player.fallSpeed == null ? traveler.motion.yaw : heading);
+    traveler.motion.speed = carriedSpeed;
+    if (mode==='scooter') message = touchQuery.matches ? 'Push forward for throttle · Pull back to brake' : '↑ to accelerate · ← → to steer · ↓ to brake';
+    else message = touchQuery.matches ? 'Push up to pedal · Left or right to steer' : '↑ to pedal · ← → to steer · ↓ to brake';
+  } else traveler.stop();
+  followCamera.reset();
+  updateMode();
+  refreshHud(); refreshMaps(); renderFrame();
+  if (message) announce(message);
+}
+
+function updateMode() {
+  clearFlightLift();
+  get('walk-button').setAttribute('aria-pressed', String(!flying && !riding));
+  for (const mode of ['bike','scooter']) {
+    const mounted = riding && mode===rideType;
+    get(mode+'-button').setAttribute('aria-pressed', String(mounted));
+    get(mode+'-speed').hidden = !mounted;
+    get(mode+'-pace').textContent = '0';
+  }
+  get('fly-button').setAttribute('aria-pressed', String(flying));
+  get('fly-speed').hidden = !flying;
+  get('fly-pace').textContent = flying ? String(Math.round(flight.state.speed*2.23694)) : '0';
+  const scooting = riding && rideType==='scooter';
+  joystick.setAttribute('aria-label', flying ? 'Fly and steer with the stick' : riding ? 'Ride and steer with the stick' : 'Walk and turn with the stick');
+  get('pace-hint-key').textContent = scooting ? 'Space' : '⇧';
+  get('travel-hint').textContent = scooting ? 'Ride & steer' : riding ? 'Pedal & steer' : flying ? 'Fly & steer' : 'Walk & turn';
+  get('shift-hint').textContent = scooting ? 'Brake' : riding ? 'Sprint' : flying ? 'Boost' : 'Run';
+  get('action-hint-key').textContent = flying ? 'R' : 'E';
+  get('action-hint').textContent = flying ? 'Roll' : 'Inspect';
+  refreshLookHints();
+  get('altitude-controls').hidden = !flying || !touchQuery.matches;
+}
+
+function flyOverDestination(){
+  if(!campus)return;
+  stopGuidedWalk();
+  if(mapDialog.open)mapDialog.close();
+  start(false);
+  // From the river side, the south videoboard frames the two towers and the Hill.
+  const portrait=camera.aspect<1,scale=portrait?1.50:1.0;
+  const n=-183*scale,e=-74*scale,aimEast=portrait?0:17;
+  const {x,z,eye,lookX,lookZ,lookY}=district ? district.overlook(portrait) : {
+    x:451.205-.593684625*n+.804697811*e,z:-109.995-.804697811*n-.593684625*e,eye:22+141*scale,
+    lookX:451.205+.804697811*aimEast,lookZ:-109.995-.593684625*aimEast,lookY:37};
+  const ground=campus.groundHeight(x,z);
+  flying=true;riding=false;selected=district ? landmarks[0].id : 'neyland';
+  player.fallSpeed=null;
+  Object.assign(player,{x,z,yaw:Math.atan2(x-lookX,z-lookZ),pitch:Math.atan2(lookY-eye,Math.hypot(x-lookX,z-lookZ)),floorY:ground,altitude:eye-1.72-ground});
+  traveler.reset(player.yaw);
+  flight.launch(player,{y:eye-1.72,yaw:player.yaw,speed:0,hover:true});
+  flightPaused=false;orbitHold=0;centering=null;followHeading=true;throttleHeld=false;followCamera.reset();
+  eyeFloor=ground;updateMode();refreshHud();refreshMaps();renderFrame();canvas.focus({preventScroll:true});
+}
+
+function jumpTo(id) {
+  stopGuidedWalk();
+  const target = landmarks.find((item) => item.id === id);
+  if (!target) return;
+  if (mapDialog.open) mapDialog.close();
+  selected = id;
+  if (!renderer) {
+    openGuide(id);
+    return;
+  }
+  start(false);
+  flying = riding = false;
+  updateMode();
+  Object.assign(player, {
+    x: target.viewX,
+    z: target.viewZ,
+    altitude: 0,
+    floorY: campus.surfaceHeight(target.viewX, target.viewZ, target.viewY),
+    yaw: Math.atan2(target.viewX - (target.lookX ?? target.x), target.viewZ - (target.lookZ ?? target.z)),
+    pitch: target.pitch ?? 0.06,
+  });
+  eyeFloor = player.floorY;
+  resetTraveler();
+  refreshHud();
+  refreshMaps();
+  renderFrame();
+  canvas.focus({ preventScroll: true });
+}
+
+function announce(message) {
+  const toast = get('toast');
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
+}
+
+function markVisited(id) {
+  if (!visited.has(id)) {
+    visited.add(id);
+    try { localStorage.setItem(progressKey, JSON.stringify([...visited])); } catch { /* Keep progress for this visit. */ }
+  }
+}
+
+function openGuide(id) {
+  const content = guides[id];
+  if (!content) return;
+  markVisited(id);
+  get('guide-area').textContent = content.area;
+  get('guide-heading').textContent = content.title;
+  get('guide-description').textContent = content.description;
+  get('guide-fact').textContent = content.fact;
+  const source = get('guide-source');
+  source.href = content.source;
+  source.textContent = content.sourceLabel;
+  showPanel(guideDialog);
+  refreshHud();
+  refreshMaps();
+  if (visited.size === landmarks.length) get('guide-area').textContent += ' · Tour complete';
+}
+
+function createStop(landmark, index, parent) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'stop';
+  const number = document.createElement('span');
+  number.className = 'stop-number';
+  number.textContent = String(index + 1).padStart(2, '0');
+  number.setAttribute('aria-hidden', 'true');
+  const label = document.createElement('span');
+  label.className = 'stop-name';
+  label.textContent = landmark.title;
+  const status = document.createElement('span');
+  status.className = 'stop-indicator';
+  status.setAttribute('aria-hidden', 'true');
+  button.append(number, label, status);
+  button.title = (renderer ? 'Go to ' : 'Read about ') + landmark.title;
+  button.addEventListener('click', () => jumpTo(landmark.id));
+  parent.append(button);
+  return { button, number, status };
+}
+
+function populateStops() {
+  landmarks.forEach((landmark, index) => {
+    buttons.set(landmark.id, [
+      createStop(landmark, index, get('landmark-list')),
+      createStop(landmark, index, get('map-list')),
+    ]);
+    const marker = document.createElement('button');
+    marker.type = 'button';
+    marker.className = 'map-marker';
+    marker.textContent = String(index + 1);
+    marker.title = landmark.title;
+    marker.setAttribute('aria-label', (renderer ? 'Go to ' : 'Read about ') + landmark.title);
+    marker.addEventListener('click', () => jumpTo(landmark.id));
+    get('map-markers').append(marker);
+    mapMarkers.set(landmark.id, marker);
+  });
+}
+
+function refreshHud() {
+  if (guided) updateGuidedWalk();
+  if(trailDestination)updateRegionalRoute();
+  let shortest = Infinity;
+  nearest = null;
+  for (const stop of landmarks) {
+    let distance = Math.hypot(player.x - stop.viewX, player.z - stop.viewZ);
+    for (const [x, z] of stop.inspectAt ?? []) {
+      distance = Math.min(distance, Math.hypot(player.x - x, player.z - z));
+    }
+    if (distance < shortest) {
+      shortest = distance;
+      nearest = stop;
+    }
+  }
+  if (active && shortest < 14 && !flying) selected = nearest.id;
+  const nearby = shortest < 36 ? guides[nearest.id].area : district ? district.placeAt(player.x,player.z) :
+    closestDirectoryEntry(player.x, player.z)?.name ?? 'UT Knoxville';
+  let place = nearby;
+  if(!district && (player.x>1098 || player.z>798 || (trailDestination&&player.x>740))){
+    const leg=trailPosition(player.x,player.z);place=leg.distance<30?leg.name:'South Knoxville';
+  }
+  const gallery=!flying && campus?.breezewayAt?.(player.x,player.z,player.floorY);
+  if (gallery) place = gallery.name+' · Breezeway · Floor '+gallery.floor;
+  else if (flying) place = 'Above ' + place;
+  else if (campus?.inRobinsonLobby?.(player.x,player.z)) place = 'Robinson Hall · Front desk';
+  else if (campus?.inHperGym?.(player.x,player.z)) place = 'HPER badminton gym';
+  const floor = flying ? flight.state.y : player.floorY;
+  get('place-name').textContent=place;
+  get('elevation-label').hidden=!Number.isFinite(floor);
+  get('elevation-value').textContent=Number.isFinite(floor)?Math.round((floor+(district?.datum ?? terrainDatumM))*3.28084)+' ft elev.':'';
+  const deskSign = campus?.nearDeskSign?.(player.x,player.z);
+  const canInspect = active && !flying && (deskSign || shortest < 14);
+  inspectButton.hidden = !canInspect;
+  if (canInspect) inspectButton.lastElementChild.textContent = deskSign ? 'Read desk sign' : 'Inspect ' + nearest.title;
+  const completion = visited.size + ' / ' + landmarks.length;
+  const compactCount = get('compact-count'), compactText = visited.size + '/' + landmarks.length;
+  if (compactCount.textContent !== compactText) compactCount.textContent = compactText;
+  const count = get('progress-count');
+  if (count.textContent !== completion) {
+    count.textContent = completion;
+    get('map-progress').textContent = completion + ' explored';
+  }
+  const progress = get('guide-progress');
+  progress.setAttribute('aria-valuemax', String(landmarks.length));
+  progress.setAttribute('aria-valuenow', String(visited.size));
+  progress.style.setProperty('--progress', visited.size / landmarks.length * 100 + '%');
+  for (const [id, stops] of buttons) {
+    for (const { button, status } of stops) {
+      button.classList.toggle('selected', id === selected);
+      button.classList.toggle('visited', visited.has(id));
+      status.textContent = visited.has(id) ? '✓' : id === selected ? '•' : '';
+      button.setAttribute('aria-label', (renderer ? 'Go to ' : 'Read about ') + guides[id].title + (visited.has(id) ? ', explored' : ''));
+    }
+  }
+}
+
+function refreshMaps() {
+  const route=trailDestination?(atQuarry?quarryLocalTrail:trailPoints):guided?.points;
+  const regional=!district&&Boolean(trailDestination||player.x>1100||player.z>800);
+  if(regional!==Boolean(fullMapView.regional)){
+    fullMapView.regional=regional;
+    Object.assign(fullMapView,regional?{cx:230,cz:1050,zoom:1}:district?.mapCenter??{cx:25,cz:75,zoom:1});
+  }
+  drawMap(miniCanvas, landmarks, player, visited, selected, { district:district?.map, flying, regional,route });
+  if (!mapDialog.open) return;
+  drawMap(mapCanvas, landmarks, player, visited, selected, { ...fullMapView, aerial: mapAerial, route });
+  const positions=landmarks.map(stop=>mapPoint(mapCanvas, landmarks, stop.x, stop.z, fullMapView));
+  district?.map.spaceMarkers(positions);
+  for (const [i,stop] of landmarks.entries()) {
+    const button = mapMarkers.get(stop.id);
+    if (!button) continue;
+    const { x, y } = positions[i];
+    button.style.left = x + 'px';
+    button.style.top = y + 'px';
+    button.classList.toggle('selected', selected === stop.id);
+  }
+}
+
+function showPanel(dialog) {
+  for (const shown of document.querySelectorAll('dialog[open]')) {
+    if (shown !== dialog) shown.close();
+  }
+  releaseControls();
+  if (!dialog.open) dialog.showModal();
+  syncSoundPause();
+  if (dialog === mapDialog) refreshMaps();
+}
+
+function crossDistrict(){
+  if(leavingDistrict)return;
+  leavingDistrict=true;
+  const [x,z]=(atQuarry?onCampusMap:onQuarryMap)([player.x,player.z]);
+  const mode=flying?'fly':riding?rideType:'walk';
+  const next=new URL(location.href);next.search='';next.hash='';
+  const pose={view:atQuarry?'walk':'quarry-trail',crossing:'1',mode,x,z,
+    heading:flying?flight.state.yaw:traveler.motion.yaw,look:player.yaw,pitch:player.pitch,
+    speed:flying?flight.state.speed:traveler.motion.speed,eye:flying?flight.state.y:player.floorY};
+  for(const [key,value] of Object.entries(pose))next.searchParams.set(key,typeof value==='number'?value.toFixed(4):value);
+  if(trailDestination)next.searchParams.set('trail',trailDestination);
+  audio.setPaused(true);
+  location.replace(next.href);
+}
+function resumeCrossing(){
+  const q=new URLSearchParams(location.search);
+  if(q.get('crossing')!=='1')return false;
+  const n=k=>q.has(k)?Number(q.get(k)):NaN;
+  const x=n('x'),z=n('z'),heading=n('heading'),lookYaw=n('look'),pitch=n('pitch'),speed=n('speed'),eye=n('eye');
+  if(![x,z,heading,lookYaw,pitch,speed,eye].every(Number.isFinite)||!campus||crossesDistrict(atQuarry,x,z))return false;
+  const bounds=campus.bounds;
+  if(x<bounds.minX||x>bounds.maxX||z<bounds.minZ||z>bounds.maxZ)return false;
+  Object.assign(player,{x,z,yaw:heading,pitch,floorY:campus.surfaceHeight(x,z),altitude:0});
+  eyeFloor=player.floorY;resetTraveler();start(false);
+  const mode=q.get('mode');if(['bike','scooter','fly'].includes(mode))setTravelMode(mode);
+  if(flying)flight.launch(player,{y:Math.max(eye,campus.flightFloor(x,z)+.2),yaw:heading,speed:Math.min(67,Math.max(0,speed))});
+  if(riding)traveler.motion.speed=Math.max(-2,Math.min(27,speed));
+  player.yaw=lookYaw;player.pitch=pitch;
+  if(['campus','quarry'].includes(q.get('trail')))setTrailDestination(q.get('trail'));
+  canvas.focus({preventScroll:true});return true;
+}
+function setTrailDestination(destination){
+  guided=null;trailDestination=destination;
+  get('active-route').hidden=false;
+  get('route-title').textContent=destination==='quarry'?'Quarry Trail via Henley Bridge':'UT campus via Henley Bridge';
+}
+function updateRegionalRoute(){
+  const [x,z]=atQuarry?onCampusMap([player.x,player.z]):[player.x,player.z];
+  const leg=trailPosition(x,z),remain=trailDestination==='quarry'?trailLength-leg.at:leg.at;
+  if(remain<8&&leg.distance<12){
+    const destination=trailDestination==='quarry'?'Quarry Trail':'Henley Bridge · UT campus';
+    stopGuidedWalk();announce('Arrived at '+destination);return;
+  }
+  get('route-status').textContent=(leg.distance>35?'Route '+Math.round(leg.distance)+' m away':leg.name)+' · '+(remain/1000).toFixed(1)+' km left';
+}
+function startRegionalRoute(){
+  if(!campus)return;
+  mapDialog.close();
+  const path=atQuarry?[...quarryLocalTrail].reverse():trailPoints;
+  const direction=atQuarry?'campus':'quarry';
+  const wasFlying=flying,speed=wasFlying?flight.state.speed:riding?traveler.motion.speed:0;
+  arriveAtRouteStart(path);start(false);
+  if(wasFlying)flight.launch(player,{yaw:player.yaw,y:campus.flightFloor(player.x,player.z)+15,speed});
+  else if(riding)traveler.motion.speed=speed;
+  setTrailDestination(direction);refreshHud();refreshMaps();renderFrame();canvas.focus({preventScroll:true});
+}
+get('map-regional-route').addEventListener('click',startRegionalRoute);
+
+function stopGuidedWalk() {
+  guided=null;trailDestination=null;
+  get('active-route').hidden=true;
+}
+function arriveAtRouteStart(points) {
+  const [first,second] = points;
+  Object.assign(player,{x:first[0],z:first[1],floorY:campus.surfaceHeight(...first),altitude:0,pitch:.035,
+    yaw:Math.atan2(first[0]-second[0],first[1]-second[1])});
+  eyeFloor=player.floorY;
+  resetTraveler();
+}
+function startGuidedWalk(destination='ayres') {
+  if (!campus) return;
+  if (mapDialog.open) mapDialog.close();
+  start(false);
+  flying=riding=false;
+  updateMode();
+  guided=walks[destination];
+  arriveAtRouteStart(guided.points);
+  selected=destination;
+  get('route-title').textContent=guided.title;
+  get('active-route').hidden=false;
+  refreshHud(); refreshMaps(); renderFrame(); canvas.focus({preventScroll:true});
+}
+function updateGuidedWalk() {
+  const {points,distance:walkLengths}=guided;
+  let bestDistance=Infinity, progress=0;
+  for(let i=1;i<points.length;i++) {
+    const [a,b]=[points[i-1],points[i]],dx=b[0]-a[0],dz=b[1]-a[1];
+    const t=THREE.MathUtils.clamp(((player.x-a[0])*dx+(player.z-a[1])*dz)/(dx*dx+dz*dz||1),0,1);
+    const d=Math.hypot(player.x-a[0]-dx*t, player.z-a[1]-dz*t);
+    if(d<bestDistance){bestDistance=d;progress=walkLengths[i-1]+(walkLengths[i]-walkLengths[i-1])*t;}
+  }
+  const remain=walkLengths.at(-1)-progress;
+  if(remain<5 && bestDistance<6) {
+    const title=guided.title;
+    markVisited(guided===walks.neyland?'neyland':'ayres');
+    stopGuidedWalk();
+    announce(title+' walk complete.');
+    return;
+  }
+  const [,leg]=guided.legs.find(([end])=>progress<end);
+  get('route-status').textContent=bestDistance>17?'Route is '+Math.round(bestDistance)+' m away · see map':
+    leg+' · '+Math.round(remain)+' m left';
+}
+get('intro-walk').addEventListener('click',()=>startGuidedWalk());
+get('map-walk').addEventListener('click',()=>startGuidedWalk());
+for(const id of ['intro-neyland','map-neyland'])get(id).addEventListener('click',()=>startGuidedWalk('neyland'));
+get('end-route').addEventListener('click',()=>{stopGuidedWalk();refreshMaps();});
+function changeMapZoom(factor) {
+  fullMapView.zoom = Math.min(8, Math.max(1, fullMapView.zoom * factor));
+  if (fullMapView.zoom === 1) Object.assign(fullMapView, district ? district.mapCenter : fullMapView.regional?{cx:230,cz:1050}:{cx:25,cz:75});
+  refreshMaps();
+}
+get('zoom-in').addEventListener('click', () => changeMapZoom(1.6));
+get('zoom-out').addEventListener('click', () => changeMapZoom(1 / 1.6));
+get('zoom-home').addEventListener('click', () => changeMapZoom(0));
+mapDialog.addEventListener('wheel', event => {
+  if (!get('full-map').contains(event.target)) return;
+  event.preventDefault();
+  changeMapZoom(event.deltaY < 0 ? 1.16 : 1 / 1.16);
+}, { passive:false });
+let mapDrag = null;
+const mapOverlay = get('map-markers');
+mapOverlay.addEventListener('pointerdown', event => {
+  if (event.target !== mapOverlay || event.button !== 0 || fullMapView.zoom === 1) return;
+  mapDrag = { id:event.pointerId, x:event.clientX, y:event.clientY };
+  mapOverlay.setPointerCapture(event.pointerId);
+});
+mapOverlay.addEventListener('pointermove', event => {
+  if (mapDrag?.id !== event.pointerId) return;
+  const b = district?.map.bounds ?? (fullMapView.regional?regionalBounds:geography.geoMeta.bounds);
+  const scale = Math.min(mapCanvas.clientWidth / (b.maxX-b.minX),mapCanvas.clientHeight / (b.maxZ-b.minZ)) * fullMapView.zoom;
+  fullMapView.cx = THREE.MathUtils.clamp(fullMapView.cx - (event.clientX - mapDrag.x) / scale, b.minX, b.maxX);
+  fullMapView.cz = THREE.MathUtils.clamp(fullMapView.cz - (event.clientY - mapDrag.y) / scale, b.minZ, b.maxZ);
+  Object.assign(mapDrag,{x:event.clientX,y:event.clientY});
+  refreshMaps();
+});
+mapOverlay.addEventListener('lostpointercapture', () => { mapDrag = null; });
+for (const style of ['streets', 'aerial']) {
+  get('map-' + style).addEventListener('click', () => {
+    mapAerial = style === 'aerial';
+    get('map-streets').setAttribute('aria-pressed', String(!mapAerial));
+    get('map-aerial').setAttribute('aria-pressed', String(mapAerial));
+    refreshMaps();
+  });
+}
+window.addEventListener('aerialready', refreshMaps);
+const referenceList=get('building-references');
+for(const b of campusFootprints.filter(b=>buildingName(b)&&exteriorProfiles[b.id]?.source).sort((a,b)=>buildingName(a).localeCompare(buildingName(b)))){
+  const li=document.createElement('li'),link=document.createElement('a');
+  link.href=exteriorProfiles[b.id].source;link.textContent=buildingName(b);
+  link.target='_blank';link.rel='noopener noreferrer';li.append(link);referenceList.append(li);
+}
+function visitBuilding(id, entrance) {
+  if(id==='union-bus'&&!district&&campus){
+    arriveAtBuilding({x:121,z:-101,lookX:111.64,lookZ:-101.88,pitch:-.08},'Volunteer Boulevard · Middle Drive bus stop');
+    return;
+  }
+  if(id==='quarry-trail') { location.assign(get('district-travel').href); return; }
+  if(district && campus){
+    const view = district.buildingArrival(id,campus);
+    if(view) arriveAtBuilding(view, district.buildingName(id));
+    return;
+  }
+  const entry = directory.find(row => row.id === id);
+  if (!entry || !campus) return;
+  const view = buildingView(entry, campus.canStand, entrance);
+  if (!view) return;
+  let message = entry.name;
+  if (entry.id===ROBINSON_ID) message = entrance==='geier' ? 'Robinson Hall · Take the courtyard stairs and follow the hall to the front desk.' : 'Robinson Hall · Walk through the arched entrance to the front desk.';
+  else if (entry.id===hperId) message = 'HPER · Walk under the overhang and take the doors on your left.';
+  arriveAtBuilding(view,message);
+}
+function arriveAtBuilding(view,message) {
+  stopGuidedWalk();
+  if (mapDialog.open) mapDialog.close();
+  start(false);
+  flying = riding = false;
+  updateMode();
+  Object.assign(player, { x:view.x, z:view.z, altitude:0, floorY:campus.surfaceHeight(view.x,view.z),
+    yaw:Math.atan2(view.x-view.lookX,view.z-view.lookZ), pitch:view.pitch??.17 });
+  eyeFloor=player.floorY;
+  resetTraveler();
+  get('building-select').value = '';
+  refreshHud();
+  refreshMaps();
+  renderFrame();
+  announce(message);
+  canvas.focus();
+}
+get('building-select').addEventListener('change',event=>visitBuilding(event.target.value));
+get('download-data').addEventListener('click', () => {
+  const data=district ? district.mapData : {...geography,roofHeights,canopy,hardscapeSurvey,groundSurvey,districtCover,medianSurvey,westDeckSurvey,
+    streetSurvey:{...streetSurvey,campusStreetIds:[...streetSurvey.campusStreetIds]}};
+  const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = district ? 'quarry-trail-map.json' : 'knoxville-osm-geography.json';
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
+
+get('map-stadium-flight').addEventListener('click',flyOverDestination);
+get('start-button').addEventListener('click', () => start());
+get('map-button').addEventListener('click', () => showPanel(mapDialog));
+get('minimap-button').addEventListener('click', () => showPanel(mapDialog));
+get('fallback-map').addEventListener('click', () => showPanel(mapDialog));
+get('help-button').addEventListener('click', () => showPanel(helpDialog));
+
+function syncSoundPause() {
+  const paused = !active || document.hidden || Boolean(document.querySelector('dialog[open]'));
+  audio.setPaused(paused);
+  if (paused) showSoundCue('');
+}
+function showSoundCue(text) {
+  const cue = get('sound-cue');
+  if (cue.textContent !== (text || '')) cue.textContent = text || '';
+  if (cue.hidden !== !text) cue.hidden = !text;
+}
+function enableSoundAfterGesture(event) {
+  if (soundOn && renderer && !get('app').inert && !document.hidden && !soundButton.contains(event?.target ?? null)) {
+    audio.unlock().then(ready => { if (ready) audioReady = true; });
+  }
+}
+// Touch Safari grants audio playback on the completing tap. Keyboard-only
+// players and direct links into the world get the same first-gesture unlock.
+document.addEventListener('click', enableSoundAfterGesture);
+document.addEventListener('pointerup', enableSoundAfterGesture);
+document.addEventListener('keydown', event => { if (!event.repeat) enableSoundAfterGesture(event); });
+function refreshSoundButton() {
+  soundButton.setAttribute('aria-pressed', String(soundOn));
+  soundButton.title = soundOn ? 'Mute campus sound' : 'Turn campus sound on';
+  get('sound-label').textContent = soundOn ? 'Sound on' : 'Sound off';
+  get('sound-volume').value = String(Math.round(volume * 100));
+  get('volume-value').textContent = Math.round(volume * 100) + '%';
+  get('sound-directions').checked = soundDirections;
+  if (!soundOn || !soundDirections) showSoundCue('');
+}
+function saveSound() {
+  try { localStorage.setItem(atmosphereKey, JSON.stringify({soundOn, volume, soundDirections})); } catch {}
+}
+soundButton.addEventListener('click', () => {
+  soundOn = !soundOn;
+  if (soundOn && volume === 0) { volume = defaultVolume; audio.setVolume(volume); }
+  audio.setMuted(!soundOn);
+  if (soundOn) enableSoundAfterGesture();
+  refreshSoundButton();
+  saveSound();
+});
+get('sound-directions').addEventListener('change', event => {
+  soundDirections = event.target.checked;
+  refreshSoundButton();
+  saveSound();
+});
+get('sound-volume').addEventListener('input', event => {
+  volume = event.target.valueAsNumber / 100;
+  soundOn = volume > 0;
+  audio.setVolume(volume);
+  audio.setMuted(!soundOn);
+  refreshSoundButton();
+  saveSound();
+});
+syncSoundPause();
+get('center-view').addEventListener('click', () => { centerView(); canvas.focus({preventScroll:true}); });
+const sensitivityInput = get('look-speed');
+const freeLookInput = get('free-look');
+const invertInput = get('invert-look'), followInput = get('follow-turns');
+function showCameraPreferences() {
+  freeLookInput.checked = cameraPrefs.freeLook;
+  canvas.classList.toggle('free-look',cameraPrefs.freeLook);
+  get('free-look-options').hidden = !cameraPrefs.freeLook;
+  sensitivityInput.value = cameraPrefs.sensitivity;
+  get('look-speed-value').textContent = cameraPrefs.sensitivity + '×';
+  invertInput.checked = cameraPrefs.invertY;
+  followInput.checked = cameraPrefs.follow;
+}
+function saveCameraPreferences() {
+  cameraPrefs.freeLook = freeLookInput.checked;
+  cameraPrefs.sensitivity = sensitivityInput.valueAsNumber;
+  cameraPrefs.invertY = invertInput.checked;
+  cameraPrefs.follow = followInput.checked;
+  try { localStorage.setItem(cameraPrefsKey, JSON.stringify(cameraPrefs)); } catch {}
+  showCameraPreferences();
+  refreshLookHints();
+}
+freeLookInput.addEventListener('change', () => {
+  saveCameraPreferences();
+  if (!cameraPrefs.freeLook) {
+    look.release();
+    centerView();
+  }
+});
+sensitivityInput.addEventListener('input', saveCameraPreferences);
+invertInput.addEventListener('change', saveCameraPreferences);
+followInput.addEventListener('change', () => {
+  followHeading = followInput.checked;
+  saveCameraPreferences();
+});
+showCameraPreferences();
+refreshLookHints();
+for (const mode of ['walk','bike','scooter','fly']) {
+  get(mode+'-button').addEventListener('click', () => { setTravelMode(mode); canvas.focus({preventScroll:true}); });
+}
+get('home-button').addEventListener('click', () => {
+  flying = riding = false;
+  resetPosition();
+  updateMode();
+  refreshHud();
+  refreshMaps();
+  renderFrame();
+  canvas.focus();
+});
+function clearFlightLift() {
+  clearTimeout(liftPulseTimer);
+  flightLift=0;
+  liftPointer=null;
+  get('fly-up').classList.remove('held');
+  get('fly-down').classList.remove('held');
+}
+for (const [id,direction] of [['fly-up',1],['fly-down',-1]]) {
+  const button=get(id);
+  button.addEventListener('pointerdown',event=>{
+    if (!flying || liftPointer!==null || event.button!==0) return;
+    event.preventDefault();
+    liftPointer=event.pointerId;
+    button.setPointerCapture(event.pointerId);
+    flightLift=direction;
+    button.classList.add('held');
+  });
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+    button.addEventListener(event,e=>{if (e.pointerId===liftPointer) clearFlightLift();});
+  }
+  // A keyboard or assistive activation of the touch button gives a short pitch input.
+  button.addEventListener('click',event=>{
+    if (event.detail!==0 || !flying || liftPointer!==null) return;
+    clearTimeout(liftPulseTimer);
+    flightLift=direction;
+    liftPulseTimer=setTimeout(()=>{if(liftPointer===null) clearFlightLift();},360);
+  });
+}
+function rollInFlight() {
+  if (!flying) return;
+  const turn = Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+stick.x;
+  const direction = Math.abs(turn)>.15 ? Math.sign(turn) : flight.state.bank>.08 ? -1 : 1;
+  if (!flight.roll(direction) && !flight.state.roll) announce('Gain a little speed and height to roll.');
+}
+get('fly-roll').addEventListener('click',rollInFlight);
+function inspectNearby() {
+  if (inspectButton.hidden) return;
+  if (campus?.nearDeskSign?.(player.x,player.z)) announce(ROBINSON_DEDICATION);
+  else if (nearest) openGuide(nearest.id);
+}
+inspectButton.addEventListener('click', inspectNearby);
+
+for (const dialog of document.querySelectorAll('dialog')) {
+  dialog.addEventListener('close', syncSoundPause);
+  dialog.querySelector('.close-button').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', (event) => {
+    if (event.target !== dialog) return;
+    const bounds = dialog.getBoundingClientRect();
+    if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+  });
+}
+
+window.addEventListener('keydown', (event) => {
+  if (get('app').inert || event.altKey || event.ctrlKey || event.metaKey) return;
+  const dialog = document.querySelector('dialog[open]');
+  if (dialog) {
+    if (dialog === mapDialog && event.code === 'KeyM' && !event.repeat && !event.target.closest('input,select,textarea')) {
+      mapDialog.close();
+      event.preventDefault();
+    }
+    return;
+  }
+  if (event.code === 'KeyM' && !event.repeat) {
+    showPanel(mapDialog);
+    event.preventDefault();
+    return;
+  }
+  if (event.key === '?' && !event.repeat) {
+    showPanel(helpDialog);
+    event.preventDefault();
+    return;
+  }
+  if (!active) return;
+  if (event.code === 'Escape') {
+    if (event.repeat) return;
+    if (!look.consumeEscape()) showPanel(helpDialog);
+    event.preventDefault();
+    return;
+  }
+  if (event.code === 'Tab' && look.locked) look.release();
+  if (event.code === 'KeyC' && cameraPrefs.freeLook && !event.repeat) {
+    centerView();
+    event.preventDefault();
+    return;
+  }
+  if (event.code === 'KeyE' && !inspectButton.hidden) {
+    if (!event.repeat) inspectNearby();
+    event.preventDefault();
+  } else if (event.code === 'KeyF' && !event.repeat) {
+    setTravelMode(flying ? 'walk' : 'fly');
+    event.preventDefault();
+  } else if (event.code === 'KeyR' && flying) {
+    if (!event.repeat) rollInFlight();
+    event.preventDefault();
+  } else if (['KeyB','KeyV'].includes(event.code) && !event.repeat) {
+    const mode = event.code==='KeyV' ? 'scooter' : 'bike';
+    setTravelMode(riding && rideType===mode ? 'walk' : mode);
+    event.preventDefault();
+  } else if (movementKeys.has(event.code)) {
+    if (event.code === 'Space' && ((!flying && !riding) || event.target.closest('button, a'))) return;
+    event.preventDefault();
+    keys.add(event.code);
+  }
+});
+window.addEventListener('keyup', (event) => keys.delete(event.code));
+function releaseControls() {
+  keys.clear();
+  look.release();
+  clearStick();
+  clearFlightLift();
+  if (player.fallSpeed == null) traveler?.stop();
+}
+window.addEventListener('blur', () => {flightPaused=true; releaseControls();});
+window.addEventListener('focus', () => {flightPaused=false;});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) releaseControls();
+  syncSoundPause();
+});
+window.addEventListener('pagehide', () => audio.setPaused(true));
+window.addEventListener('pageshow', syncSoundPause);
+
+function updateStick(event) {
+  const box = joystick.getBoundingClientRect();
+  let x = (event.clientX - box.left - box.width / 2) / 25;
+  let z = (event.clientY - box.top - box.height / 2) / 25;
+  const length = Math.max(1, Math.hypot(x, z));
+  x /= length;
+  z /= length;
+  stick.x = x;
+  stick.z = z;
+  joystick.firstElementChild.style.transform = 'translate(' + x * 23 + 'px,' + z * 23 + 'px)';
+}
+
+function clearStick() {
+  Object.assign(stick, { x: 0, z: 0, id: null });
+  joystick.firstElementChild.style.transform = '';
+}
+
+joystick.addEventListener('pointerdown', (event) => {
+  if (stick.id !== null) return;
+  stick.id = event.pointerId;
+  joystick.setPointerCapture(event.pointerId);
+  updateStick(event);
+});
+joystick.addEventListener('pointermove', (event) => { if (event.pointerId === stick.id) updateStick(event); });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  joystick.addEventListener(type, (event) => { if (stick.id === event.pointerId) clearStick(); });
+}
+touchQuery.addEventListener('change', () => {
+  joystick.hidden = !active || !touchQuery.matches;
+  updateMode();
+  refreshLookHints();
+});
+
+
+export async function startGame(showStage) {
+  await showStage(18, atQuarry ? 'Opening Quarry Trail' : 'Opening Rocky Top');
+  const region = atQuarry ? (await import('./quarry-district.js')).quarryDistrict : null;
+  if(region){
+    district=region;
+    guides=region.guides;
+    landmarks=region.landmarks;
+    selected=landmarks[0].id;
+    Object.assign(fullMapView,region.mapCenter,{district:region.map});
+    region.configureInterface();
+  }
+  const entries = district ? district.directory : [...directory,{id:'union-bus',name:'Bus stop · Volunteer Boulevard at Middle Drive'},{id:'quarry-trail',name:'Quarry Trail apartments (off campus)'}].sort((a,b)=>a.name.localeCompare(b.name));
+  for(const entry of entries)get('building-select').add(new Option(entry.name,entry.id));
+  visited=readProgress();
+  refreshSoundButton();
+  await initializeWorld(showStage);
+  soundButton.hidden = !campus || !(window.AudioContext || window.webkitAudioContext);
+  get('sound-settings').hidden = soundButton.hidden;
+  if(atQuarry)get('map-regional-route').innerHTML='Travel to UT campus <span>Start at the Cherokee Trail entrance</span>';
+  if(resumeCrossing()){ /* The boundary crossing restored the traveler. */ }
+  else if(district && campus){
+    const query=new URLSearchParams(location.search),stop=query.get('stop');
+    const building=district.directory.find(b=>String(b.number)===query.get('building'));
+    if(query.get('mode')==='fly')flyOverDestination();
+    else if(building)visitBuilding(building.id);
+    else if(Object.hasOwn(guides,stop))jumpTo(stop);
+    else start();
+    if(query.get('mode')==='scooter')setTravelMode('scooter');
+  }
+  else if(initialView==='neyland')flyOverDestination();
+  else if(campus && ['hodges','seal','tailgate'].includes(initialView))jumpTo(initialView);
+  else if(campus && initialView==='bus')visitBuilding('union-bus');
+  else if(campus && initialView==='hper')visitBuilding(hperId);
+  else if(campus && (initialView==='robinson'||initialView==='robinson-hall'))visitBuilding(ROBINSON_ID);
+  else if(campus && initialView==='robinson-geier')visitBuilding(ROBINSON_ID,'geier');
+  else if(campus && (initialView==='andy-holt'||initialView==='fraternity-park')){
+    const startPoints=initialView==='andy-holt'?[hperPoint(20,51.6),hperPoint(-4,51.8)]:
+      [[-275.80,603.06],[-262.95,618.39]];
+    arriveAtRouteStart(startPoints);
+    start(false);
+    setTravelMode('bike');
+    canvas.focus({preventScroll:true});
+  }
+  else if(campus && initialView==='walk')start();
+  else if(campus && initialView==='fly'){
+    arriveAtRouteStart(neylandWalk);
+    start(false);
+    setTravelMode('fly');
+    canvas.focus({preventScroll:true});
+  }
+  else if(campus && (initialView==='bike'||initialView==='scooter'||initialView==='haslam-terrace')){
+    const atHaslam = initialView==='haslam-terrace';
+    // Face the open stretch of terrace beside the bridge lamp pylon.
+    arriveAtRouteStart(atHaslam ? [[143.12,-159.14,37.45],[145.91,-156.28]] : neylandWalk);
+    start(false);
+    setTravelMode(atHaslam ? 'scooter' : initialView);
+    canvas.focus({preventScroll:true});
+  }
+  get('map-regional-route').hidden=!campus;
+  get('building-picker').hidden = !campus;
+  get('map-stadium-flight').hidden=!campus;
+  for(const id of ['map-walk','map-neyland'])get(id).hidden=Boolean(district)||!campus;
+  populateStops();
+  refreshHud();
+  refreshMaps();
+  new ResizeObserver(resize).observe(stage);
+  if (campus) {
+    renderFrame();
+    requestAnimationFrame(frame);
+  }
+  return Boolean(campus);
+}

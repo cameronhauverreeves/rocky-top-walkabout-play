@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1d3838">
+  <meta name="description" content="Walk, bike, or ride an e-scooter through the University of Tennessee, Knoxville, as Davy Crockett, from Ayres Hall to the Tennessee River.">
+  <title>Rocky Top Walkabout · Knoxville Campus Simulator</title>
+  <link rel="canonical" href="https://rocky-top-walkabout.netlify.app/">
+  <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAh0lEQVR4nO3XwQmAMAyF4W7gBm6guzpxi4IlgkmMxBfFHN75/6CXptRlKmQVtN6MiB8QUfGOiIxvS0ACEmACzOPwY8Aa3wcH0Lg34jbAC6ECuLiEsOBEgBbnEHAADVqfiAVY4tYnUgFe8SsICEBCwAAcAgo4QyTgW/+BBDwFCD/NXnGchp3nDXvKxBDiSN5+AAAAAElFTkSuQmCC">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <section id="campus-loader" aria-labelledby="loading-title">
+    <div class="loader-poster">
+      <div class="loader-print">
+        <div class="loader-scenery" aria-hidden="true">
+          <i class="loader-sun"></i>
+          <i class="loader-cloud"></i>
+          <i class="loader-ridge far"></i>
+          <i class="loader-ridge near"></i>
+          <div class="loader-ayres">
+            <i class="loader-hall"></i>
+            <i class="loader-tower"><b></b></i>
+          </div>
+          <i class="loader-hill"></i>
+        </div>
+        <div class="loader-lettering">
+          <p class="loader-location">Knoxville, Tennessee</p>
+          <h1 id="loading-title">Rocky Top<span>Walkabout</span></h1>
+        </div>
+      </div>
+      <div class="loader-caption">
+        <div class="loader-readout">
+          <span id="loading-stage" role="status">Loading Rocky Top…</span>
+          <span id="loading-percent" aria-hidden="true">0%</span>
+        </div>
+        <div id="loading-meter" role="progressbar" aria-label="Loading Rocky Top Walkabout" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <span class="loader-checkers" aria-hidden="true"></span>
+        </div>
+        <a id="loading-retry" href="" hidden>Try again</a>
+      </div>
+      <noscript>
+        <style>.loader-caption { display: none; }</style>
+        <p class="loader-noscript">Enable JavaScript and reload to explore Rocky Top.</p>
+      </noscript>
+    </div>
+  </section>
+  <main id="app" class="app" aria-label="Rocky Top Walkabout" inert>
+    <header class="topbar">
+      <a class="brand" href="" aria-label="Rocky Top Walkabout home">
+        <span class="brand-icon" aria-hidden="true"><i></i></span>
+        <span><span class="brand-title">Rocky Top Walkabout</span><span class="brand-location">UNIVERSITY OF TENNESSEE, KNOXVILLE</span></span>
+      </a>
+      <nav class="top-actions" aria-label="Simulator tools">
+        <button class="tool-button" id="campus-sound" type="button" aria-label="Campus sound" aria-pressed="true" title="Mute campus sound"><span class="icon-sound" aria-hidden="true"></span><span id="sound-label">Sound on</span></button>
+        <button class="tool-button" id="map-button" type="button"><span class="icon-map" aria-hidden="true"></span><span>Map</span><kbd>M</kbd></button>
+        <button class="tool-button" id="help-button" type="button"><span class="icon-help" aria-hidden="true">?</span><span>Controls</span></button>
+      </nav>
+    </header>
+
+    <section class="stage" id="stage" aria-label="3D Knoxville campus">
+      <canvas class="scene" id="scene" tabindex="0" aria-label="Campus view. Use the arrow keys or the on-screen stick to walk and turn."></canvas>
+      <div class="vignette" aria-hidden="true"></div>
+
+      <section id="intro" class="intro">
+        <div class="intro-copy">
+          <p class="eyebrow"><span class="rule"></span>KNOXVILLE, TENNESSEE</p>
+          <h1>Explore<br><em>Rocky Top.</em></h1>
+          <p><span id="intro-description">Explore Rocky Top as Davy Crockett.</span> <span class="keyboard-onboarding">Use the arrow keys to walk and turn.</span><span class="touch-onboarding">Use the stick to walk and turn.</span></p>
+          <button id="start-button" class="primary start-button" type="button" disabled><span class="play-icon" aria-hidden="true"></span> Start exploring</button>
+          <div class="guided-choices"><button id="intro-neyland" class="route-start" type="button" disabled>Walk Hodges to Neyland</button>
+          <button id="intro-walk" class="route-start" type="button" disabled>Walk Hodges to Ayres</button></div>
+        </div>
+      </section>
+
+      <div id="load-error" class="load-error" hidden>
+        <strong>The 3D view is unavailable</strong>
+        <p>Explore the landmarks using the map and field guide.</p>
+        <button type="button" class="primary" id="fallback-map">Open campus map</button>
+      </div>
+
+      <aside class="hud-rail" aria-label="Campus field notes">
+        <button class="minimap-card" id="minimap-button" type="button" aria-label="Open campus map">
+          <span class="minimap-title"><span><i class="location-dot"></i> CAMPUS MAP</span><span class="expand-icon" aria-hidden="true"></span></span>
+          <canvas id="minimap"></canvas>
+        </button>
+        <button id="guide-toggle" type="button" aria-expanded="false" aria-controls="field-notes" hidden>Landmarks <span id="compact-count">0/10</span><span aria-hidden="true">▾</span></button>
+        <section class="landmark-card" id="field-notes">
+          <div class="landmark-heading">
+            <div><p class="eyebrow">FIELD GUIDE</p><h2>Landmarks</h2></div>
+            <div class="guide-tools"><span class="progress-count" id="progress-count" aria-live="polite">0 / 10</span><button type="button" id="guide-fold" aria-label="Collapse landmarks" aria-expanded="true" aria-controls="field-notes" hidden>▴</button></div>
+          </div>
+          <div class="progress-track" role="progressbar" aria-label="Landmarks explored" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0" id="guide-progress"><span></span></div>
+          <div class="landmark-list" id="landmark-list"></div>
+        </section>
+      </aside>
+
+      <div class="touch-move" id="touch-move" aria-label="Walk and turn with the stick" hidden><span></span></div>
+      <div class="flight-pad" id="altitude-controls" role="group" aria-label="Flight controls" hidden>
+        <button id="fly-up" type="button" aria-label="Climb">Climb</button>
+        <button id="fly-down" type="button" aria-label="Dive">Dive</button>
+        <button id="fly-roll" type="button" aria-label="Barrel roll">Roll</button>
+      </div>
+      <button id="inspect-button" class="inspect-button" type="button" hidden><kbd>E</kbd><span></span></button>
+      <div id="active-route" hidden><span><strong id="route-title">Hodges to Ayres</strong><span id="route-status"></span></span><button id="end-route" type="button" aria-label="End guided walk">×</button></div>
+      <div id="toast" class="toast" role="status" hidden></div>
+      <div class="scene-bottom">
+        <div class="location-label"><span class="location-dot"></span><div class="location-readout"><span id="area-label"><span id="place-name">The Hill</span><span id="elevation-label" hidden><span class="location-separator"> · </span><span id="elevation-value"></span></span></span><span id="sound-cue" hidden></span></div></div>
+        <div class="view-controls" id="view-controls" role="group" aria-label="Travel and camera controls" hidden>
+          <button id="walk-button" type="button" aria-pressed="true">Walk</button>
+          <button id="bike-button" type="button" aria-label="Bike" title="Ride a bike (B)" aria-pressed="false">Bike<span id="bike-speed" hidden><span id="bike-pace">0</span> mph</span></button>
+          <button id="scooter-button" type="button" aria-label="E-scooter" title="Ride an e-scooter (V)" aria-pressed="false">Scooter<span id="scooter-speed" hidden><span id="scooter-pace">0</span> mph</span></button>
+          <button id="fly-button" type="button" aria-label="Fly" aria-pressed="false">Fly<span id="fly-speed" hidden><span id="fly-pace">0</span> mph</span></button>
+          <button id="center-view" hidden type="button" aria-label="Center view behind Davy" title="Center view behind Davy (C)"><span class="center-icon" aria-hidden="true">◎</span>Center<span class="center-suffix"> view</span></button>
+          <button id="home-button" type="button" aria-label="Return to The Hill" title="Return to The Hill"><span aria-hidden="true">⌂</span></button>
+        </div>
+      </div>
+    </section>
+
+    <footer class="status-bar">
+      <a class="status-credit credit-link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+      <div class="keyboard-hints" aria-label="Keyboard shortcuts">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> <b id="travel-hint">Walk &amp; turn</b></span>
+        <span id="look-hint" hidden></span>
+        <span><kbd id="pace-hint-key">⇧</kbd> <b id="shift-hint">Run</b></span>
+        <span><kbd>B</kbd> Bike</span>
+        <span><kbd>V</kbd> Scooter</span>
+        <span><kbd id="action-hint-key">E</kbd> <b id="action-hint">Inspect</b></span>
+      </div>
+      <div class="touch-hint" id="touch-hint">Use the stick to walk and turn</div>
+      <span class="status-place">KNOXVILLE, TN</span>
+    </footer>
+  </main>
+
+  <dialog id="map-dialog" aria-labelledby="map-heading">
+    <div class="dialog-head">
+      <div><p class="eyebrow">ROCKY TOP WALKABOUT</p><h2 id="map-heading">Campus map</h2></div>
+      <button class="close-button" type="button" aria-label="Close map">×</button>
+    </div>
+    <div class="map-tools">
+      <div class="layers" aria-label="Map layer"><button id="map-streets" type="button" aria-pressed="true">Paths &amp; terrain</button><button id="map-aerial" type="button" aria-pressed="false">Aerial</button></div>
+      <label id="building-picker"><span>Find a building</span><select id="building-select" aria-label="Find a building"><option value="">Choose a building…</option></select></label>
+    </div>
+    <div class="full-map" id="full-map">
+      <canvas id="map-canvas"></canvas>
+      <div id="map-markers"></div>
+      <div class="map-zoom"><button id="zoom-in" type="button" aria-label="Zoom in">+</button><button id="zoom-out" type="button" aria-label="Zoom out">−</button><button id="zoom-home" type="button" aria-label="Fit campus">Fit</button></div>
+    </div>
+    <div class="map-instructions"><span id="map-instructions-text">Choose a landmark to jump to its viewpoint.</span><span class="progress-count" id="map-progress">0 / 8 explored</span></div>
+    <div class="map-list" id="map-list" aria-label="Fast travel destinations"></div>
+    <button id="map-regional-route" class="map-walk" type="button">Travel to Quarry Trail <span>Start at Henley Bridge · via South Knoxville</span></button>
+    <a id="district-travel" class="map-walk district-travel" href="?view=quarry-trail">Visit Quarry Trail apartments <span>South Knoxville</span></a>
+    <button id="map-stadium-flight" class="map-walk" type="button">Fly over Neyland Stadium</button>
+    <button id="map-neyland" class="map-walk" type="button">Walk Hodges to Neyland <span>via Blueberry Falls and Gate 21</span></button>
+    <button id="map-walk" class="map-walk" type="button">Walk Hodges to Ayres <span>via the pedestrian bridge and The Hill</span></button>
+    <details id="campus-sources" class="data-sources"><summary>Map details and sources</summary>
+      <p>The map covers 2.15 by 1.45 km of Knoxville. Orange paths mark stairs. Contour lines are 5 m apart vertically.</p>
+      <p>Street and building outlines come from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a> under the ODbL. Road widths and lane paint are estimated where the survey has no measurements. <button id="download-data" type="button">Download this map data</button>.</p>
+      <p>The simulator matches 398 building footprints to lidar roof measurements and uses 2,183 lidar crown observations, mapped trees, and ground-level imagery to place the vegetation. Ground elevations use a 2016 <a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS 3DEP lidar survey</a> sampled every 2 m. Aerial imagery comes from <a href="https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer" target="_blank" rel="noopener">USDA and USGS The National Map</a>. Survey dates differ, especially around newer construction. The roof models use the survey where the mapped building and survey still agree. Exterior photographs, street views, and architectural plans guide the building details. Window spacing, unphotographed walls, and newer roofs include estimates.</p>
+      <p>The sidewalks, crosswalks and curb ramps use the <a href="https://services2.arcgis.com/nf3p7v7Zy4fTOh6M/ArcGIS/rest/services/ADA_Asset_Data/FeatureServer" target="_blank" rel="noopener">Tennessee DOT pedestrian inventory</a> and <a href="https://services2.arcgis.com/Gypl21NmiWS1cM7h/arcgis/rest/services/Multimodal_KRTPO_Sidewalks/FeatureServer/1" target="_blank" rel="noopener">Knoxville Regional TPO sidewalk map</a>. The hillside paths, trees, walls and Gate 21 forecourt draw on <a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=35.95605,-83.92754" target="_blank" rel="noopener">Street View on Fulmer Way</a>, the campus aerial, and <a href="https://pathcc.com/projects/university-of-tennessee-plaza-upgrades/" target="_blank" rel="noopener">photographs of the completed Student Union plaza</a>. Tree positions also draw on the <a href="https://www.knoxvilletn.gov/944/Urban-Forestry" target="_blank" rel="noopener">City of Knoxville tree inventory</a> and <a href="https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9" target="_blank" rel="noopener">Esri World Imagery</a>. Wall heights, planting sizes and some step dimensions are estimates.</p>
+      <p>Every part of the 3D terrain has a surface material, from cut grass and woodland soil to asphalt, brick, gravel and track rubber. Surveyed paths, lots and planting beds define the boundaries. Unmapped areas use estimated boundaries from spring 2023 and autumn 2025 red and near-infrared observations. <a href="https://planetarycomputer.microsoft.com/dataset/naip" target="_blank" rel="noopener">USDA National Agriculture Imagery Program</a></p>
+      <p>Neyland’s decks follow section bearings and lidar measurements adapted from <a href="https://stadiumseatingcharts.com/neyland-stadium/data/" rel="noopener" target="_blank">Stadium Seating Charts</a> under <a href="https://creativecommons.org/licenses/by/4.0/" rel="noopener" target="_blank">CC BY 4.0</a>. The crowd follows the <a href="https://checkertn.com/football/images/Checker_Neyland_Map_2026.pdf" rel="noopener" target="_blank">2026 Checker Neyland plan</a>. See <a href="https://utsports.com/facilities/neylandstadium/54" rel="noopener" target="_blank">Tennessee Athletics</a> for the stadium and Champions Corner. Distant ridges use <a href="https://registry.opendata.aws/terrain-tiles/" rel="noopener" target="_blank">Mapzen terrain from USGS 3DEP</a>, with land colors from USGS imagery and downtown footprints from OpenStreetMap.</p>
+      <p>The north plaza at Ayres, the Hess courtyard and adjoining Compton construction site, and Tom Black Track have individual models. Planting, construction progress and parking layouts reflect different survey dates. Heights, planting details and unmarked bays are approximate. <a href="https://npgallery.nps.gov/GetAsset/9e09541d-41c5-445a-a635-c6e1f6441b9f" target="_blank" rel="noopener">Ayres photographs and plans</a> · <a href="https://studentsuccess.utk.edu/about/future-building/" target="_blank" rel="noopener">UT Compton Center</a> · <a href="https://utsports.com/facilities/tom-black-track-at-laporte-stadium/21" target="_blank" rel="noopener">UT Athletics track photographs</a> · <a href="https://studentlife.utk.edu/recsports/about/facilities/" target="_blank" rel="noopener">UT RecSports facilities</a></p>
+      <p>The Humanities lawn and nearby banks follow campus aerials, sidewalks, and <a href="https://www.google.com/maps/@?api=1&amp;map_action=pano&amp;viewpoint=35.9545677,-83.9296025&amp;heading=105" target="_blank" rel="noopener">ground-level views near Hodges</a>. Lawns use fine grass-blade marks and faint mowing stripes. Their boundaries follow mapped paths, building footprints and USDA spring and autumn aerials. The <a href="https://facilities.utk.edu/2026/02/13/building-belonging-beyond-the-walls-of-the-student-union/" target="_blank" rel="noopener">Student Union event lawn</a> has a finer, even turf finish.</p>
+      <p>The engraved seal outside Hodges follows the <a href="https://www.utk.edu/about/traditions-history" target="_blank" rel="noopener">university’s plaza photograph</a> and the <a href="https://tennessee.edu/wp-content/uploads/2025/05/Meeting-Book-ERS-Committee-2-29-24.pdf#page=33" target="_blank" rel="noopener">overhead view of the stonework</a>. The tailgate radio streams the <a href="https://soundcloud.com/user-793322091/floodgate-operators-2018-07-7" target="_blank" rel="noopener">Floodgate Operators’ live performance of “Rocky Top”</a>.</p>
+      <p>Architectural references include Walker Kinsler’s <a href="https://commons.wikimedia.org/wiki/File:HodgesLibraryUTKSoutheast.jpg" target="_blank" rel="noopener">Hodges Library</a>, w_lemay’s <a href="https://commons.wikimedia.org/wiki/File:Ayres_Hall,_University_of_Tennessee_at_Knoxville,_Fort_Sanders,_Knoxville,_TN_-_52497262881.jpg" target="_blank" rel="noopener">Ayres Hall</a>, BarberMcMurry’s <a href="https://www.barbermcmurry.com/portfolio/ut-student-union" target="_blank" rel="noopener">Student Union portfolio</a>, and Jcollins1087’s <a href="https://commons.wikimedia.org/wiki/File:Neyland_032.jpg" target="_blank" rel="noopener">west entrance at Neyland</a>.</p>
+      <p>The Hodges–Ayres walk draws on the <a href="https://wascomasonry.com/case-studies/ut-haslam-college-of-business-building/" target="_blank" rel="noopener">Haslam masonry portfolio</a>, <a href="https://icl.utk.edu/files/print/2023/icl-directions.pdf" target="_blank" rel="noopener">Claxton entrance photographs</a>, <a href="https://geography.utk.edu/burchfiel-geography-building-gift/" target="_blank" rel="noopener">Geography’s Burchfiel tour</a>, <a href="https://classrooms.utk.edu/walters/" target="_blank" rel="noopener">UT’s Walters photograph</a>, <a href="https://www.flickr.com/photos/59081381@N03/52497811568/" target="_blank" rel="noopener">Austin Peay</a> and <a href="https://www.flickr.com/photos/59081381@N03/52496770347/" target="_blank" rel="noopener">Hesler photographs</a> by w_lemay, and <a href="https://www.university-grounds.com/home/university-of-tennessee-knoxville-the-hill" target="_blank" rel="noopener">views from the bridge and The Hill</a>.</p>
+      <p>Clinch, Laurel, White, and nearby streets also draw on the <a href="https://npgallery.nps.gov/AssetDetail/NRIS/80003839" target="_blank" rel="noopener">Fort Sanders architectural inventory</a>. Individual addresses link to their recorded elevations. Neighboring homes use the district's documented porch and roof forms.</p>
+      <p>Robinson Hall’s two entrances follow views from its courtyards. The front desk and connecting passage are modeled for the simulator. <a href="https://studentlife.utk.edu/housing/wp-content/uploads/sites/9/2024/03/330232_20210608_Robinson_Hall_002.jpg" target="_blank" rel="noopener">UT Housing entrance photograph</a> · <a href="https://www.google.com/maps/@35.9518721,-83.9358736,0a,73.7y,122h,90t/data=!3m4!1e1!3m2!1sCIABIhC9BLUko1YQ_4YiZKwzdmjQ!2e10" target="_blank" rel="noopener">Geier–Robinson courtyard street view</a></p>
+      <details class="reference-list"><summary>Building references by name</summary><ul id="building-references"></ul></details>
+    </details>
+    <details id="quarry-sources" class="data-sources" hidden><summary>Quarry Trail map and sources</summary>
+      <p>The apartment numbers and street layout follow the property's <a href="https://entrata.quarrytrail.com/knoxville/quarry-trail/map-and-directions/" target="_blank" rel="noopener">community site plan</a>. A street-level photograph guided the brick arches and open stair galleries. Stair positions and dimensions are approximate for each building. The clubhouse and pool furnishings draw on <a href="https://quarrytrail.com/gallery/" target="_blank" rel="noopener">Quarry Trail’s gallery</a>.</p>
+      <p>The hills follow <a href="https://www.usgs.gov/3d-elevation-program" target="_blank" rel="noopener">USGS elevation data</a>. Parking, tree cover and the aerial map use <a href="https://planetarycomputer.microsoft.com/dataset/naip" target="_blank" rel="noopener">October 2025 USDA imagery</a>. Footprints and drives use data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. <span id="quarry-download"></span></p>
+    </details>
+  </dialog>
+
+  <dialog id="guide-dialog" aria-labelledby="guide-heading">
+    <div class="dialog-head">
+      <div><p class="eyebrow" id="guide-area"></p><h2 id="guide-heading"></h2></div>
+      <button class="close-button" type="button" aria-label="Close field guide">×</button>
+    </div>
+    <div class="guide-body">
+      <p id="guide-description"></p>
+      <div class="guide-fact"><p class="eyebrow">CAMPUS NOTE</p><p id="guide-fact"></p></div>
+      <a class="source-link" id="guide-source" target="_blank" rel="noopener noreferrer"></a>
+    </div>
+  </dialog>
+
+  <dialog id="help-dialog" aria-labelledby="help-heading">
+    <div class="dialog-head">
+      <div><p class="eyebrow">ROCKY TOP WALKABOUT</p><h2 id="help-heading">Controls</h2></div>
+      <button class="close-button" type="button" aria-label="Close controls">×</button>
+    </div>
+    <p id="look-instructions">The view follows Davy as you turn.</p>
+    <dl class="control-list keyboard-guide">
+      <div><dt>Walk</dt><dd><kbd>↑</kbd> walks forward and <kbd>↓</kbd> backs up. <kbd>←</kbd> and <kbd>→</kbd> turn Davy, even while standing still. WASD works the same way.</dd></div>
+      <div><dt>Run</dt><dd>Hold <kbd>Shift</kbd> while walking.</dd></div>
+      <div><dt>Bike / scooter</dt><dd><kbd>↑</kbd> accelerates, <kbd>←</kbd> / <kbd>→</kbd> steer, and <kbd>↓</kbd> or <kbd>Space</kbd> brakes. From a stop, press <kbd>↓</kbd> again to back up. Choose Walk to dismount.</dd></div>
+      <div><dt>Fly</dt><dd>Press <kbd>F</kbd> to take off or land. Use the arrows to change speed and steer. <kbd>Space</kbd> climbs, <kbd>Q</kbd> dives, <kbd>Shift</kbd> boosts and <kbd>R</kbd> rolls.</dd></div>
+      <div><dt>Explore</dt><dd><kbd>M</kbd> opens the map, <kbd>E</kbd> inspects a nearby landmark and <kbd>?</kbd> opens these controls.</dd></div>
+    </dl>
+    <dl class="control-list touch-guide">
+      <div><dt>Walk</dt><dd>Push the stick up to walk forward and pull down to back up. Push left or right to turn.</dd></div>
+      <div><dt>Travel mode</dt><dd>Tap Walk, Bike, Scooter or Fly along the bottom of the scene.</dd></div>
+      <div><dt>Ride</dt><dd>Push forward to accelerate. Steer sideways and pull back to brake. To back up, let go at a stop and pull back again.</dd></div>
+      <div><dt>Fly</dt><dd>Steer with the stick, push fully forward to boost, and use Climb, Dive or Roll. Tap Walk to land.</dd></div>
+      <div><dt>Explore</dt><dd>Tap the minimap to travel or the landmark prompt to inspect.</dd></div>
+    </dl>
+    <fieldset class="camera-settings" id="sound-settings">
+      <legend>Sound</legend>
+      <label class="speed-setting" for="sound-volume"><span>Campus volume</span><output id="volume-value" for="sound-volume">75%</output></label>
+      <input id="sound-volume" type="range" min="0" max="100" step="5" value="75">
+      <label><input id="sound-directions" type="checkbox">Show sound directions</label>
+    </fieldset>
+    <fieldset class="camera-settings">
+      <legend>Camera</legend>
+      <label><input id="free-look" type="checkbox" aria-controls="free-look-options">Free look</label>
+      <div id="free-look-options" hidden>
+        <label class="speed-setting" for="look-speed"><span>Look sensitivity</span><output id="look-speed-value" for="look-speed">1×</output></label>
+        <input id="look-speed" type="range" min="0.5" max="2" step="0.1" value="1">
+        <label><input id="invert-look" type="checkbox">Invert vertical look</label>
+        <label><input id="follow-turns" type="checkbox" checked>Follow turns while riding or flying</label>
+      </div>
+    </fieldset>
+  </dialog>
+  <script type="module" src="./js/startup.js" onerror="document.getElementById('loading-stage').textContent='The game couldn’t load. Try again.'; document.getElementById('loading-retry').hidden=false; document.getElementById('loading-meter').hidden=true; document.getElementById('loading-percent').hidden=true"></script>
+</body>
+</html>
