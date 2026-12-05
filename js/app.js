@@ -24,7 +24,8 @@ import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
 import {createCrashFx} from './crash-fx.js';
 import {challenges,createChallenges,flightChallengeGoal} from './campus-challenges.js';
-import {storyOpening,storyOrder,storyStart,storyAfter,nextStoryChallenge} from './campus-story.js';
+import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,nextStoryChallenge} from './campus-story.js';
+import {createCampusWalkerFactory} from './campus-person.js';
 import {createStoryBox} from './story-box.js';
 import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
 import {createChallengeMarker} from './challenge-marker.js';
@@ -111,6 +112,29 @@ const challengeBoard = createChallengeBoard(challengeGame, {
 }, challengeStorage);
 let delivery = null, rideFovKick = 0;
 const story = createStoryBox(get('story-box'));
+// The RA who opens the story stands beside Davy outside Publix and waves
+// while talking, then stays there until Davy has walked off.
+let storyHost = null;
+function showStoryHost() {
+  if (!storyHost) {
+    storyHost = createCampusWalkerFactory(THREE)({name:'Resident assistant',role:'student'},6);
+    storyHost.figure.name = 'Robinson Hall resident assistant';
+    scene.add(storyHost.figure);
+  }
+  const {x,z,yaw} = storyHostSpot();
+  storyHost.figure.position.set(x,campus.surfaceHeight(x,z,player.floorY),z);
+  storyHost.figure.rotation.set(0,yaw,0);
+  storyHost.figure.visible = true;
+}
+function updateStoryHost(time) {
+  const figure = storyHost?.figure;
+  if (!figure?.visible) return;
+  if (Math.hypot(figure.position.x-player.x,figure.position.z-player.z) > 45) { figure.visible = false; return; }
+  const wave = story.showing && !reducedMotion.matches ? Math.max(0,Math.sin(time*5)) : 0;
+  const [left,right] = storyHost.limbs.map(limb => limb.arm);
+  right.rotation.set(story.showing ? -2.3-.25*wave : -.065,0,story.showing ? .35+.25*wave : .035);
+  left.rotation.set(-.065,0,-.035);
+}
 let challengeMarker, challengeRunning = false, markerTarget, markerY, lastChallengeTick;
 const activityViewer={x:0,y:0,z:0,floorY:0,heading:0,speed:0,travelMode:'walk'};
 let baseFov = 60, flightLift = 0, liftPointer = null;
@@ -605,6 +629,7 @@ function frame(now) {
     if(active)for(const event of traveler.events.splice(0))crashEvent(event);
     fx?.update(realDt);
     story.update(realDt);
+    updateStoryHost(now/1000);
     // A recipient who stayed behind goes back to their day once Davy is well away.
     if(challengeMarker?.lingering)challengeMarker.dropFar(player.x,player.z,45);
     if (challengeRunning) updateChallenge(now);
@@ -1367,6 +1392,7 @@ function play() {
     // Facing the store, tilted up so the Publix sign is in view.
     arriveAtRouteStart([[storyStart.x,storyStart.z],[storyStart.lookX,storyStart.lookZ]]);
     player.pitch = storyStart.pitch;
+    showStoryHost();
   }
   else arriveAtRouteStart(challengeGame.target.route);
   refreshHud(); refreshMaps(); renderFrame();

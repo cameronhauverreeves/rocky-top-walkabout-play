@@ -7,6 +7,14 @@ export const storyOrder = ['game-ball', 'lost-notebook', 'birdie-duty', 'hot-cof
 // A new player begins outside the Publix at University Commons and has to
 // make their own way to Robinson Hall for the first errand.
 export const storyStart = { x: -812.3, z: 418.4, lookX: -834.2, lookZ: 428.2, pitch: .3 };
+// Where the RA stands for the opening: a few steps ahead and to Davy's left,
+// turned to face him, so the camera sees who is talking.
+export function storyHostSpot({x, z, lookX, lookZ} = storyStart) {
+  const length = Math.hypot(lookX - x, lookZ - z), fx = (lookX - x) / length, fz = (lookZ - z) / length;
+  const rx = -fz, rz = fx;
+  const hx = x + fx * 2.7 - rx * 1.25, hz = z + fz * 2.7 - rz * 1.25;
+  return { x: hx, z: hz, yaw: Math.atan2(x - hx, z - hz) };
+}
 
 const phone = name => [null, 'Bzzzt… bzzzt… Davy’s phone is ringing! It’s the ' + name + '!'];
 

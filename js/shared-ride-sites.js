@@ -17,6 +17,9 @@ export const sharedRideSites = [
   site('commons','Presidential Court','scooter',-331.79,147.26,3.86),
   site('reese','Reese Hall','bike',-445.08,108.95,3.67),
   site('robinson','Robinson courtyard','scooter',-489.91,251.56,-1.61),
+  // Two scooters by the Publix where a new story begins.
+  site('publix','Publix at University Commons','scooter',-813.6,421.5,-1.15),
+  site('publix-2','Publix at University Commons','scooter',-814.6,422.4,-1.15),
   site('geier','Geier Hall','bike',-552.83,178.22,-0.44),
   site('aquatic','Student Aquatic Center','scooter',-426.95,424.90,2.35),
   site('trecs','TRECS','bike',-390.20,478.32,3.87),
