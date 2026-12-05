@@ -38,11 +38,14 @@ export const rideBoostPads=[
   strip('johnson','Third Creek Greenway at Joe Johnson Drive',way('w244055820'),154,0,1.21),
   strip('helton','Todd Helton Drive',way('w19542138'),340,1.25,1.21),
   strip('creek-east','Third Creek Greenway',way('w244055820'),34,0,1.21),
-  // The walk from Publix to Robinson Hall, where a new story begins.
-  strip('publix','Walk north from Publix',way('w1353510887'),40,0,0.95),
-  strip('commons-walk','University Commons walk',way('w962546877'),50,0,0.95),
-  strip('aquatic-walk','Walk by the Student Aquatic Center',way('w962532634'),65,0,0.95),
-  strip('robinson-walk','Walk to Robinson Hall',way('w1474042887'),60,0,0.95),
+  // The ride from Publix to Robinson Hall, where a new story begins: north on
+  // Volunteer Boulevard, along Andy Holt Avenue, then down 20th Street. These
+  // span the whole carriageway, so either lane catches them.
+  strip('publix-volunteer','Volunteer Boulevard by Publix',way('w464623962'),440,0,2.6),
+  strip('publix-volunteer-2','Volunteer Boulevard north',way('w464623962'),520,0,2.6),
+  strip('andy-holt-west','Andy Holt Avenue',way('w1312011829'),200,0,2.6),
+  strip('andy-holt-east','Andy Holt Avenue at Robinson',way('w1312011829'),100,0,2.6),
+  strip('twentieth','20th Street to Robinson Hall',way('w19546568'),255,0,2.45),
 
   // Fort Sanders, the Union and the academic walks.
   strip('laurel','Clinch Avenue sidewalk',way('w963578266'),112,0,0.95),
