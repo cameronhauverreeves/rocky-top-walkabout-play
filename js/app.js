@@ -24,6 +24,8 @@ import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
 import {createCrashFx} from './crash-fx.js';
 import {challenges,createChallenges,flightChallengeGoal} from './campus-challenges.js';
+import {storyOpening,storyOrder,storyAfter,nextStoryChallenge} from './campus-story.js';
+import {createStoryBox} from './story-box.js';
 import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
 import {createChallengeMarker} from './challenge-marker.js';
 import {createChallengeBoard} from './challenge-board.js';
@@ -108,6 +110,7 @@ const challengeBoard = createChallengeBoard(challengeGame, {
   },
 }, challengeStorage);
 let delivery = null, rideFovKick = 0;
+const story = createStoryBox(get('story-box'));
 let challengeMarker, challengeRunning = false, markerTarget, markerY, lastChallengeTick;
 const activityViewer={x:0,y:0,z:0,floorY:0,heading:0,speed:0,travelMode:'walk'};
 let baseFov = 60, flightLift = 0, liftPointer = null;
@@ -336,10 +339,8 @@ async function initializeWorld(showStage) {
     resetPosition();
     await showStage(96, 'Drawing the first view');
     resize();
-    get('start-button').disabled = false;
-    get('challenges-button').hidden = get('intro-challenges').hidden = Boolean(district);
-    get('intro-walk').disabled = false;
-    get('intro-neyland').disabled = false;
+    get('play-button').disabled = false;
+    get('challenges-button').hidden = Boolean(district);
   } catch (error) {
     console.error('Campus rendering could not start.', error);
     renderer?.dispose();
@@ -524,7 +525,7 @@ function riderCollision(event,now){
   fx?.daze(event.rider);
   crashSound('thud',point,.4);crashSound('clatter',point,.3);
   if(event.type==='viewer'){
-    if(flying||riding||player.fallSpeed!=null)return;
+    if(flying||riding||player.fallSpeed!=null||story.showing)return;
     traveler.knockdown(player,event.dx,event.dz,event.speed,rm,crashProbe);
     announce(crashLine('flattened'));
   }else if(event.target)fx?.daze(event.target);
@@ -567,7 +568,7 @@ function frame(now) {
     const oldX = player.x, oldZ = player.z, oldY = player.altitude;
     const before={x:oldX,y:flying?flight.state.y:player.floorY,z:oldZ};
     if (delivery) animateDelivery(dt);
-    if(active && !delivery?.animating && !(flying && flightPaused))updatePlayer(dt);
+    if(active && !delivery?.animating && !story.showing && !(flying && flightPaused))updatePlayer(dt);
     else lastBackdropFrame=now;
     if(active && crossesDistrict(atQuarry,player.x,player.z)){
       crossDistrict();
@@ -603,6 +604,10 @@ function frame(now) {
     }
     if(active)for(const event of traveler.events.splice(0))crashEvent(event);
     fx?.update(realDt);
+    story.update(realDt);
+    // A recipient who stayed behind goes back to their day once Davy is well away.
+    const lingering=challengeMarker?.lingering;
+    if(lingering&&Math.hypot(lingering.x-player.x,lingering.z-player.z)>45)challengeMarker.dropRecipient();
     if (challengeRunning) updateChallenge(now);
     if (delivery) challengeMarker.updateHandoff(delivery.time);
     renderFrame(dt);
@@ -1301,7 +1306,7 @@ function animateDelivery(dt) {
   }
   if (delivery.time < delivery.duration) return;
   delivery.animating = false;
-  challengeBoard.receipt(delivery.event, delivery.target.person);
+  tellStory(delivery.event);
   refreshHud();
 }
 
@@ -1321,7 +1326,7 @@ function handleChallengeEvent(event, completedTarget) {
     challengeBoard.track(null);
   } else if (event.type === 'complete') {
     pauseChallenge();
-    openChallenges(event);
+    tellStory(event);
   } else {
     announce(event.label);
     drawChallengeMarker(performance.now());
@@ -1329,6 +1334,41 @@ function handleChallengeEvent(event, completedTarget) {
   }
   refreshHud();
   refreshMaps();
+}
+
+// The person Davy just helped thanks him and sets up the next errand. When
+// the conversation ends, that errand starts from right where he stands.
+function tellStory(event) {
+  releaseControls();
+  const {lines,next} = storyAfter(event, challengeGame.record);
+  story.open(lines,{reducedMotion:reducedMotion.matches,onClose:()=>continueStory(next)});
+}
+function continueStory(next) {
+  canvas.focus({preventScroll:true});
+  const challenge = next && challenges.find(activity => activity.id === next);
+  if (!challenge) return;
+  if (delivery) challengeMarker.keepRecipient();
+  playChallenge(challenge);
+  announce('New errand · ' + challenge.title);
+}
+// Play: carry on with the story. A new player starts outside Robinson Hall
+// with the game ball; a returning one picks up their errand where it begins.
+function play() {
+  if (!renderer) return;
+  const id = !district && campus ? challengeGame.active?.id ?? nextStoryChallenge(challengeGame.record) : null;
+  const challenge = id && challenges.find(activity => activity.id === id);
+  if (!challenge) { start(); return; }
+  const opening = !challengeGame.active && id === storyOrder[0];
+  playChallenge(challenge);
+  parkBeforeTravel();
+  flying = false;
+  updateMode();
+  arriveAtRouteStart(challengeGame.target.route);
+  refreshHud(); refreshMaps(); renderFrame();
+  if (opening) {
+    releaseControls();
+    story.open(storyOpening,{reducedMotion:reducedMotion.matches,onClose:()=>canvas.focus({preventScroll:true})});
+  }
 }
 
 function updateChallenge(now) {
@@ -1520,9 +1560,8 @@ function updateGuidedWalk() {
   get('route-status').textContent=bestDistance>17?'Route is '+Math.round(bestDistance)+' m away · see map':
     leg+' · '+Math.round(remain)+' m left';
 }
-get('intro-walk').addEventListener('click',()=>startGuidedWalk());
 get('map-walk').addEventListener('click',()=>startGuidedWalk());
-for(const id of ['intro-neyland','map-neyland'])get(id).addEventListener('click',()=>startGuidedWalk('neyland'));
+get('map-neyland').addEventListener('click',()=>startGuidedWalk('neyland'));
 get('end-route').addEventListener('click',()=>{stopGuidedWalk();refreshMaps();});
 function changeMapZoom(factor) {
   fullMapView.zoom = Math.min(8, Math.max(1, fullMapView.zoom * factor));
@@ -1636,12 +1675,12 @@ get('download-data').addEventListener('click', () => {
 });
 
 get('map-stadium-flight').addEventListener('click',flyOverDestination);
-get('start-button').addEventListener('click', () => start());
+get('play-button').addEventListener('click', () => play());
 get('keep-exploring').addEventListener('click', () => {
   dismissDelivery();
   canvas.focus({preventScroll:true});
 });
-for (const id of ['intro-challenges','challenges-button','challenge-hud']) get(id).addEventListener('click', () => openChallenges());
+for (const id of ['challenges-button','challenge-hud']) get(id).addEventListener('click', () => openChallenges());
 get('map-button').addEventListener('click', () => showPanel(mapDialog));
 get('minimap-button').addEventListener('click', () => showPanel(mapDialog));
 get('fallback-map').addEventListener('click', () => showPanel(mapDialog));
@@ -1846,6 +1885,11 @@ for (const dialog of document.querySelectorAll('dialog')) {
 
 window.addEventListener('keydown', (event) => {
   if (get('app').inert || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (story.showing && !document.querySelector('dialog[open]')) {
+    if (['KeyE','Enter','NumpadEnter','Space'].includes(event.code) && !event.repeat) story.advance();
+    if (event.code !== 'Tab') event.preventDefault();
+    return;
+  }
   const dialog = document.querySelector('dialog[open]');
   if (dialog) {
     if (dialog === mapDialog && event.code === 'KeyM' && !event.repeat && !event.target.closest('input,select,textarea')) {

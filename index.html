@@ -68,13 +68,10 @@
         <div class="intro-copy">
           <p class="eyebrow"><span class="rule"></span>KNOXVILLE, TENNESSEE</p>
           <h1>Explore<br><em>Rocky Top.</em></h1>
-          <p><span id="intro-description">Start on foot as Davy Crockett. Pick up a parked ride or steal one from a passing student.</span> <span class="keyboard-onboarding">Use the arrow keys to walk and turn. Press <kbd>E</kbd> beside a ride.</span><span class="touch-onboarding">Use the stick to walk and turn. Tap the prompt beside a ride.</span></p>
+          <p><span id="intro-description">Davy Crockett has errands all over campus. Walk, ride or steal a scooter from a passing student to get them done.</span> <span class="keyboard-onboarding">Use the arrow keys to walk and turn. Press <kbd>E</kbd> beside a ride.</span><span class="touch-onboarding">Use the stick to walk and turn. Tap the prompt beside a ride.</span></p>
           <div class="intro-actions">
-            <button id="intro-challenges" class="primary start-button" type="button" hidden><span class="play-icon" aria-hidden="true"></span>Play a challenge</button>
-            <button id="start-button" class="primary start-button" type="button" disabled>Start exploring</button>
+            <button id="play-button" class="primary start-button" type="button" disabled><span class="play-icon" aria-hidden="true"></span>Play</button>
           </div>
-          <div class="guided-choices"><button id="intro-neyland" class="route-start" type="button" disabled>Walk Hodges to Neyland</button>
-          <button id="intro-walk" class="route-start" type="button" disabled>Walk Hodges to Ayres</button></div>
         </div>
       </section>
 
@@ -120,6 +117,13 @@
           <div class="delivery-actions"><button id="next-errand" type="button">Next errand</button><button id="keep-exploring" type="button">Keep exploring</button></div>
         </section>
       </div>
+      <section id="story-box" class="story-box" aria-label="Conversation" hidden>
+        <span class="story-name"></span>
+        <p class="story-text" aria-hidden="true"></p>
+        <p class="story-spoken" role="status"></p>
+        <span class="story-next" aria-hidden="true">▼</span>
+        <span class="story-hint"><kbd>E</kbd> or tap to continue</span>
+      </section>
       <div id="toast" class="toast" role="status" hidden></div>
       <div class="scene-bottom">
         <div class="location-label"><span class="location-dot"></span><div class="location-readout"><span id="area-label"><span id="place-name">The Hill</span><span id="elevation-label" hidden><span class="location-separator"> · </span><span id="elevation-value"></span></span></span><span id="sound-cue" hidden></span></div></div>

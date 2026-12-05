@@ -78,9 +78,28 @@ export function createChallengeMarker(T, scene) {
     item=host=handoff=null;
   }
 
+  // After a handoff the recipient can stay where they stand, holding what
+  // Davy brought, while the marker moves on to the next errand.
+  let lingering=null;
+  function keepRecipient() {
+    if(!host||host.existing||!handoff)return false;
+    lingering={figure:host.figure,item,parent:host.figure.parent};
+    scene.attach(host.figure);
+    host=item=handoff=null;
+    return true;
+  }
+  function dropRecipient() {
+    if(!lingering)return;
+    const {figure,item:held,parent}=lingering;
+    lingering=null;
+    parent.add(figure);figure.visible=false;
+    if(held){held.visible=false;root.add(held);}
+  }
+
   function setHost(target) {
     const base=models.people[target.person];
     if(!base)return;
+    if(lingering?.figure===base.figure)dropRecipient();
     const existing=target.existingActor && scene.getObjectByName(target.existingActor);
     const figure=existing || base.figure;
     const arms=existing ? figure.children.filter(node=>node.name==='Sleeve and hand') : base.limbs.map(limb=>limb.arm);
@@ -129,6 +148,7 @@ export function createChallengeMarker(T, scene) {
     camera.visible=kind==='postcard';
     halo.visible=true;
     pointer.visible=kind==='pickup'||kind==='handoff';
+    if(lingering&&lingering.item===models.items[target.item])dropRecipient();
     item=models.items[target.item];
     if(!item)return;
     item.visible=true;
@@ -203,6 +223,7 @@ export function createChallengeMarker(T, scene) {
       item.quaternion.slerpQuaternions(startQuat,endQuat,flight);
     }else if(item.parent!==catchArm)propInHand();
   }
-  return { update, beginHandoff, updateHandoff,
+  return { update, beginHandoff, updateHandoff, keepRecipient, dropRecipient,
+    get lingering(){return lingering ? lingering.figure.getWorldPosition(hostWorld) : null;},
     get recipientPosition(){return host ? host.figure.getWorldPosition(hostWorld) : null;} };
 }

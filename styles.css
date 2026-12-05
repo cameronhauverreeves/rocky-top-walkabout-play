@@ -648,9 +648,34 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 }
 
 .intro-actions { display:flex; flex-wrap:wrap; gap:8px; }
-.intro-actions:has(#intro-challenges:not([hidden])) #start-button {
-  background:#203b36d9; color:#fff3dd; border:1px solid #ffe4b67a;
+#play-button { min-width:150px; min-height:52px; font-size:18px; letter-spacing:.02em; }
+#play-button .play-icon { width:12px; height:14px; }
+
+/* Conversation box: a cream card with a heavy ink border, a name tab and a
+   bobbing arrow, in the poster palette. */
+.story-box {
+  position:absolute; left:50%; bottom:clamp(64px,10vh,96px); transform:translateX(-50%);
+  width:min(640px,calc(100% - 24px)); min-height:112px; padding:22px 26px 18px;
+  color:#1d3533; background:#fbefd6; border:4px solid #1d3533; border-radius:12px;
+  box-shadow:0 0 0 3px #fbefd6, 0 0 0 6px #f6a047, 0 14px 34px #0f1c1a8c;
+  cursor:pointer; pointer-events:auto; z-index:6; -webkit-user-select:none; user-select:none;
 }
+.story-name {
+  position:absolute; top:-17px; left:18px; padding:4px 11px 3px;
+  color:#20150a; background:#f6a047; border:3px solid #1d3533; border-radius:7px;
+  font:800 12px/1.2 var(--mono); letter-spacing:.06em;
+}
+.story-text { margin:0; min-height:3em; font:600 clamp(15px,1.9vw,19px)/1.5 var(--mono); white-space:pre-wrap; }
+.story-spoken { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.story-next { position:absolute; right:18px; bottom:10px; color:#c8641e; font-size:15px; animation:story-bob .7s ease-in-out infinite alternate; }
+.story-next[hidden] { display:none; }
+.story-hint { position:absolute; left:26px; bottom:-26px; color:#fbefd6; font:600 11px var(--mono); text-shadow:0 1px 3px #000a; }
+.story-hint kbd { padding:0 4px; border:1px solid #fbefd699; border-radius:3px; }
+/* E moves the conversation on, so hide the ride and inspect prompt meanwhile. */
+.stage:has(#story-box:not([hidden])) .inspect-button { display:none; }
+@keyframes story-bob { from { transform:translateY(-2px); } to { transform:translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { .story-next { animation:none; } }
+@media (max-width:560px) { .story-box { bottom:118px; padding:18px 16px 14px; min-height:96px; } }
 #challenges-button { color:#ffe0b0; border-color:#e2a65b77; }
 #challenge-dialog { width:min(560px,calc(100% - 22px)); padding:clamp(13px,3vw,24px); }
 #challenge-dialog .dialog-head { margin-bottom:17px; }
