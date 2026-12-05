@@ -7,6 +7,9 @@ export function createGuideTips(root, storage) {
   let lesson = null, index = 0, doneAt = null, name = null;
   const learned = id => { try { return storage?.getItem(tipsKey + id) === '1'; } catch { return false; } };
   function show() {
+    // A tip that no longer applies (say, hop off when already on foot) is passed over.
+    while (lesson[index]?.skip?.()) index++;
+    if (index >= lesson.length) { finish(); return; }
     const tip = lesson[index];
     root.classList.remove('is-done');
     text.innerHTML = tip.html;

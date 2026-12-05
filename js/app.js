@@ -34,7 +34,7 @@ import {createStoryBox} from './story-box.js';
 import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
 import {createChallengeMarker} from './challenge-marker.js';
 import {createChallengeBoard} from './challenge-board.js';
-import {addRideBoosts} from './ride-boosts.js';
+import {addRideBoosts,rideBoostPads} from './ride-boosts.js';
 import {createSharedRides} from './shared-rides.js';
 import {createStudentRiders} from './student-riders.js';
 import {nearbyParkedCars,parkedCarBlocks} from './parked-cars.js';
@@ -349,7 +349,7 @@ async function initializeWorld(showStage) {
     followCamera = createFollowCamera(THREE, scene, camera);
     traveler = createTraveler(THREE, scene, campus, followCamera.groundContactY);
     if (!district) {
-      guideArrows = createGuideArrows(THREE, scene, (x,z,y) => campus.surfaceHeight(x,z,y));
+      guideArrows = createGuideArrows(THREE, scene, (x,z,y) => campus.surfaceHeight(x,z,y), {clear:rideBoostPads});
       goalBeacon = createGoalBeacon(THREE, scene);
       campus.noRide = createNoRideZones();
     }
@@ -1440,18 +1440,23 @@ function startWalkLesson() {
   const key = k => '<kbd>'+k+'</kbd>';
   tipStart = {x:player.x, z:player.z}; tipTravel = 0; runSeen = false;
   const from = tipTravel;
-  let rodeAt = null;
+  const atRobinson = () => {
+    const t = challengeGame.active?.id === 'game-ball' && challengeGame.active.step === 0 && challengeGame.target;
+    return !!t && Math.hypot(player.x - t.x, player.z - t.z) < 30;
+  };
   guideTips.start('walk', [
     {html: touch ? 'Push the <b>stick</b> forward to walk.' : 'Hold '+key('↑')+' to walk. '+key('←')+' '+key('→')+' turn.',
       done: () => tipTravel - from > 6},
     {html: touch ? 'Push the stick all the way to <b>run</b>.' : 'Hold '+key('Shift')+' as well to <b>run</b>.',
       done: () => runSeen || riding || touch && traveler.motion.speed > 3},
     {html: touch ? 'Walk up to a scooter and tap <b>Ride</b>.' : 'Walk up to a scooter and press '+key('E')+' to hop on.',
-      done: () => { if (riding && rodeAt === null) rodeAt = tipTravel; return riding; }},
+      done: () => riding},
+    // Stays up for the whole ride, until Davy pulls up at Robinson.
     {html: 'Follow the <b>orange arrows</b> on the ground to the glowing beacon.',
-      done: () => rodeAt !== null && tipTravel - rodeAt > 120 || challengeGame.active?.id !== 'game-ball' || challengeGame.active?.step > 0},
-    {html: touch ? 'Tap <b>Get off</b> to hop off the scooter.' : 'Press '+key('E')+' to <b>hop off</b> the scooter.',
-      done: () => !riding},
+      done: () => atRobinson() || challengeGame.active?.id !== 'game-ball' || challengeGame.active?.step > 0},
+    // Only now, at the door, and only if he is still riding.
+    {html: touch ? 'You’re here! Tap <b>Get off</b> and walk in.' : 'You’re here! Press '+key('E')+' to <b>hop off</b> and walk in.',
+      skip: () => !riding, done: () => !riding},
   ]);
 }
 function startFlightLesson() {

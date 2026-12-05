@@ -161,7 +161,7 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
   }
 
   const approach = createChallengeNavigation(canStand);
-  let currentTarget, authored, directions, route, lastSearch;
+  let currentTarget, authored, roads, directions, route, lastSearch;
   function track(pose,mode) {
     const target = game.target;
     hud.hidden = !pose || !target;
@@ -182,6 +182,7 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     if (target !== currentTarget) {
       currentTarget = target;
       authored = makePath({points:target.route});
+      roads = target.roads ? makePath({points:target.roads}) : null;
       directions = (target.directions ?? []).map(hint => ({
         at:nearestStation(authored,...hint.at).at, text:hint.text,
       }));
@@ -196,8 +197,12 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
       lastSearch=origin;
       const onCourse = challenge.timed && !startLine;
       let points;
+      const onRoads = roads && nearestStation(roads,...origin);
       if (onCourse || (!startLine && local && local.dist < 4)) {
         points = onCourse ? target.route : routeFromStation(authored,local.at);
+      } else if (onRoads && onRoads.dist < 70) {
+        // A suggested ride by road, past the boost strips, then the usual way in.
+        points = [origin,...routeFromStation(roads,onRoads.at),...target.route];
       } else {
         points = approach(origin,target,startLine);
       }

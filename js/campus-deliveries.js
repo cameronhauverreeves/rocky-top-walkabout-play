@@ -23,6 +23,13 @@ const robinsonToHodges = [
   [-15.63, -22.5], [-6.52, -30.69], [-3.42, -33.86], [0.09, -37.45],
   [11.6, -47.5], [22.32, -56.86]
 ];
+// The ride from Publix to Robinson for a new player, on the roads that carry
+// the boost strips: north on Volunteer Boulevard, east along Andy Holt Avenue,
+// back down 20th Street, then the service lane into Robinson's courtyard.
+export const publixToRobinson = [[-764.7,386.5],[-751.3,413.6],[-686.3,545.1],[-677.9,556.1],[-669.9,566.7],
+  [-660.9,558],[-653.4,550.7],[-599.7,498.6],[-566.8,469.2],[-562,464.9],[-554.2,458.1],[-453.2,369.4],
+  [-447,365.1],[-452.6,358.5],[-462.5,348],[-509.8,298.6],[-506.5,295.6],[-502,291.5],[-490,278.4],
+  [-478,265.3],[-483.6,259.5],[-480.5,256.5],[-484.6,252.6],[-488.5,250.8]];
 const entrance = robinsonPoint(0, -3.72), door = robinsonPoint(0, .1);
 const desk = robinsonPoint(.1, 4.6);
 const notebook = [28, -61.82], sealGuide = [71.889, -103.498];
@@ -46,6 +53,7 @@ export const deliveryDefinitions = [
     start:[-492.36,250.62], lookAt:entrance, item:'football',
     pickup:{label:'Pick up the football at Robinson’s front desk', interaction:'Pick up the football',
       cleared:'You have the game ball', route:[[-492.36,250.62],[-495.73,251.54],entrance,door,desk],
+      roads:publixToRobinson,
       propAnchor:robinsonPoint(.15,5.62),propHeight:1.08, y:47.56, radius:1.65},
     handoff:{label:'Bring the football to Neyland’s equipment manager',interaction:'Hand over the game ball',
       cleared:'The equipment manager has the game ball',person:'Equipment manager',y:22.15,

@@ -1,9 +1,10 @@
-// Wayfinding for new players: glowing chevrons painted on the ground along
+// Wayfinding for new players: a few quiet chevrons painted on the ground along
 // the route ahead, a tall beacon over the goal, and a watcher that notices
 // when Davy is heading the wrong way.
 import { makePath, along, nearestOnSegment } from './campus-surfaces.js';
 
-export const arrowSpacing = 4.5, arrowReach = 72;
+// Sparse and short-sighted on purpose: enough to show the way, not a runway.
+export const arrowSpacing = 10, arrowReach = 42;
 
 // Where Davy is along a route: distance from it and how far along it he is.
 export function routeProgress(path, x, z) {
@@ -15,28 +16,30 @@ export function routeProgress(path, x, z) {
   return { ...best, remaining: Math.max(0, path.length - best.at) + best.dist };
 }
 
-// Stations for the chevrons ahead of Davy, marching forward over time.
-export function arrowStations(length, at, time = 0) {
-  const start = at + 3 + (time * 3) % arrowSpacing, end = Math.min(length - 1.5, at + arrowReach);
+// Stations for the chevrons ahead of Davy. They are fixed to the route, like
+// paint on the road, so they stay put as he passes them.
+export function arrowStations(length, at) {
+  const start = Math.ceil((at + 5) / arrowSpacing) * arrowSpacing, end = Math.min(length - 6, at + arrowReach);
   const stations = [];
   for (let s = start; s <= end; s += arrowSpacing) stations.push(s);
   return stations;
 }
 
-export function createGuideArrows(T, scene, heightAt) {
+// `clear` lists spots to leave bare, such as the boost strips.
+export function createGuideArrows(T, scene, heightAt, { clear = [] } = {}) {
   // A flat chevron pointing along +Z.
   const shape = new T.Shape();
   shape.moveTo(-.75, -.32); shape.lineTo(0, .42); shape.lineTo(.75, -.32);
   shape.lineTo(.47, -.5); shape.lineTo(0, -.04); shape.lineTo(-.47, -.5); shape.closePath();
   const geometry = new T.ShapeGeometry(shape);
   geometry.rotateX(Math.PI / 2);
-  const material = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .92, depthWrite: false,
+  const material = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .7, depthWrite: false,
     side: T.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
   const count = Math.ceil(arrowReach / arrowSpacing) + 2;
   const mesh = new T.InstancedMesh(geometry, material, count);
   mesh.name = 'Route arrows'; mesh.frustumCulled = false; mesh.count = 0;
   scene.add(mesh);
-  const bright = new T.Color('#ffd27a'), deep = new T.Color('#f08a2c'), color = new T.Color();
+  const near = new T.Color('#f39a3c'), far = new T.Color('#c98a55'), color = new T.Color();
   const matrix = new T.Matrix4(), turn = new T.Quaternion(), up = new T.Vector3(0, 1, 0);
   const at = new T.Vector3(), size = new T.Vector3();
   let lastPoints = null, path = null, heights = new Map();
@@ -48,10 +51,11 @@ export function createGuideArrows(T, scene, heightAt) {
     const progress = routeProgress(path, pose.x, pose.z);
     mesh.visible = progress.dist < 45;
     if (!mesh.visible) return progress;
-    const stations = arrowStations(path.length, progress.at, reducedMotion ? 0 : time);
+    const stations = arrowStations(path.length, progress.at);
     let hint = pose.floorY, n = 0;
     for (const station of stations) {
       const p = along(path, station), key = Math.round(station / 1.5);
+      if (clear.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 4)) continue;
       let y = heights.get(key);
       if (y === undefined) {
         y = heightAt(p.x, p.z, hint);
@@ -61,13 +65,13 @@ export function createGuideArrows(T, scene, heightAt) {
       hint = y;
       // Along the path is (nz, -nx); the chevron points along +Z.
       turn.setFromAxisAngle(up, Math.atan2(p.nz, -p.nx));
-      const ahead = (station - progress.at) / arrowReach;
-      size.setScalar(1.15 - .35 * ahead);
+      const ahead = Math.min(1, (station - progress.at) / arrowReach);
+      // Long, like road paint, so they still read from a low camera.
+      size.set(1.5, 1, 2.6);
       matrix.compose(at.set(p.x, y + .07, p.z), turn, size);
       mesh.setMatrixAt(n, matrix);
-      // A soft glow that runs forward along the line.
-      const wave = reducedMotion ? .5 : .5 + .5 * Math.sin(station * .45 - time * 6);
-      mesh.setColorAt(n, color.copy(deep).lerp(bright, wave * (1 - ahead * .6)));
+      // Steady paint, a little fainter toward the far end. No flashing.
+      mesh.setColorAt(n, color.copy(near).lerp(far, ahead));
       if (++n >= count) break;
     }
     mesh.count = n;

@@ -34,13 +34,13 @@ export function controlsLesson(touch = false) {
     say('Now, you look like you haven’t been on campus since 1836, so here’s the quick version.'),
     say('Push the STICK in the corner to walk. Push it further to run.'),
     say('Those two SCOOTERS by the carts are free. Walk up to one and tap the RIDE button that pops up.'),
-    say('Tap GET OFF when you arrive. Scooters stay outside buildings, so you’ll walk in.'),
+    say('When you get to Robinson, tap GET OFF and walk in. Scooters stay outside buildings.'),
     say('Then follow the ORANGE ARROWS on the ground, and head for the big glowing BEACON. That’s Robinson. Go!'),
   ] : [
     say('Now, you look like you haven’t been on campus since 1836, so here’s the quick version.'),
     say('ARROW KEYS to walk: UP goes forward, LEFT and RIGHT turn. Hold SHIFT to run.'),
     say('Those two SCOOTERS by the carts are free. Walk right up to one and press E to hop on.'),
-    say('Press E again to hop off. Scooters stay outside buildings, so you’ll walk in.'),
+    say('When you get to Robinson, press E again to hop off and walk in. Scooters stay outside buildings.'),
     say('Then follow the ORANGE ARROWS on the ground, and head for the big glowing BEACON. That’s Robinson. Go!'),
   ];
 }
