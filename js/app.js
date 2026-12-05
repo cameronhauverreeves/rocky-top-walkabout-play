@@ -646,7 +646,7 @@ function frame(now) {
     updateStoryHost(now/1000);
     // A recipient who stayed behind goes back to their day once Davy is well away.
     if(challengeMarker?.lingering)challengeMarker.dropFar(player.x,player.z,45);
-    if (challengeRunning) updateChallenge(now);
+    if (challengeRunning) updateChallenge(now, dt);
     if (active) updateGuidance(now, realDt);
     if (delivery) challengeMarker.updateHandoff(delivery.time);
     renderFrame(dt);
@@ -1067,7 +1067,8 @@ function announce(message) {
   toast.textContent = message;
   toast.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { toast.hidden = true; }, 2600);
+  // Long lines (a prankster's taunt) stay up long enough to read.
+  toastTimer = setTimeout(() => { toast.hidden = true; }, Math.max(2600, message.length * 55));
 }
 
 function markVisited(id) {
@@ -1202,6 +1203,8 @@ function refreshInteraction() {
     const postcard = nearbyPostcard();
     if (exchange) action = exchange;
     else if (postcard) action = 'Stamp postcard · ' + guides[postcard].title;
+    // On a ride, E means get off: passing a landmark or a sign must not take it over.
+    else if (riding) action = '';
     else if (campus?.nearDeskSign?.(player.x,player.z)) action = 'Read desk sign';
     else {
       promptedRide = nearbyRide();
@@ -1406,7 +1409,8 @@ function updateGuidance(now, realDt) {
   const target = challengeRunning ? challengeGame.target : null;
   const points = target ? challengeBoard.route : guided?.points;
   const pose = {x:player.x,z:player.z,floorY:player.floorY};
-  const progress = guideArrows?.update(points, pose, time, {visible:!flying, reducedMotion:rm});
+  const progress = guideArrows?.update(points, pose, time, {visible:!flying, reducedMotion:rm,
+    paintFrom:target ? challengeBoard.paintFrom : 0});
   goalBeacon?.update(target, target && target === markerTarget ? markerY : undefined, player, time, rm);
   // A new goal, or a jump across the map, starts the watch afresh.
   const jumped = lastGuidePose && Math.hypot(player.x-lastGuidePose.x,player.z-lastGuidePose.z) > 20;
@@ -1458,7 +1462,7 @@ function startWalkLesson() {
       done: () => atRobinson() || challengeGame.active?.id !== 'game-ball' || challengeGame.active?.step > 0},
     // Only now, at the door, and only if he is still riding.
     {html: touch ? 'You’re here! Tap <b>Get off</b> and walk in.' : 'You’re here! Press '+key('E')+' to <b>hop off</b> and walk in.',
-      skip: () => !riding, done: () => !riding},
+      skip: () => !riding || !atRobinson(), done: () => !riding},
   ]);
 }
 function startFlightLesson() {
@@ -1522,14 +1526,14 @@ function play() {
   }
 }
 
-function updateChallenge(now) {
+function updateChallenge(now, frameDt) {
   // Use playing time for the race, including slow frames. Menus and time spent
   // in another tab do not add seconds to the ride.
   const dt = lastChallengeTick === undefined ? 0 : (now - lastChallengeTick) / 1000;
   lastChallengeTick = now;
   const chased = challengeGame.target;
   handleChallengeEvent(challengeGame.update({x:player.x,z:player.z,y:player.floorY,
-    mode:flying?'fly':riding?rideType:'walk',dt}), chased);
+    mode:flying?'fly':riding?rideType:'walk',dt,frameDt}), chased);
   if (!challengeRunning) return;
   drawChallengeMarker(now);
   if (now - lastMap > 80) challengeBoard.track(player,travelMode());

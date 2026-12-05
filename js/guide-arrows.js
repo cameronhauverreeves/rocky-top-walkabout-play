@@ -17,9 +17,13 @@ export function routeProgress(path, x, z) {
 }
 
 // Stations for the chevrons ahead of Davy. They are fixed to the route, like
-// paint on the road, so they stay put as he passes them.
-export function arrowStations(length, at) {
-  const start = Math.ceil((at + 5) / arrowSpacing) * arrowSpacing, end = Math.min(length - 6, at + arrowReach);
+// paint on the road, so they stay put as he passes them. Nothing is painted
+// before `from`: the walk from the kerb out to the road gets no arrows, so
+// they start out on the road itself.
+export function arrowStations(length, at, from = 0) {
+  const lead = Math.max(at, from - 5);
+  const start = from + Math.ceil((lead + 5 - from) / arrowSpacing) * arrowSpacing;
+  const end = Math.min(length - 6, lead + arrowReach);
   const stations = [];
   for (let s = start; s <= end; s += arrowSpacing) stations.push(s);
   return stations;
@@ -44,14 +48,14 @@ export function createGuideArrows(T, scene, heightAt, { clear = [] } = {}) {
   const at = new T.Vector3(), size = new T.Vector3();
   let lastPoints = null, path = null, heights = new Map();
 
-  function update(points, pose, time, { visible = true, reducedMotion = false } = {}) {
+  function update(points, pose, time, { visible = true, reducedMotion = false, paintFrom = 0 } = {}) {
     if (!visible || !points || points.length < 2) { mesh.visible = false; return null; }
     if (points !== lastPoints) { lastPoints = points; path = makePath({ points }); heights = new Map(); }
     if (!(path.length > 2)) { mesh.visible = false; return null; }
     const progress = routeProgress(path, pose.x, pose.z);
     mesh.visible = progress.dist < 45;
     if (!mesh.visible) return progress;
-    const stations = arrowStations(path.length, progress.at);
+    const stations = arrowStations(path.length, progress.at, paintFrom);
     let hint = pose.floorY, n = 0;
     for (const station of stations) {
       const p = along(path, station), key = Math.round(station / 1.5);
@@ -65,7 +69,7 @@ export function createGuideArrows(T, scene, heightAt, { clear = [] } = {}) {
       hint = y;
       // Along the path is (nz, -nx); the chevron points along +Z.
       turn.setFromAxisAngle(up, Math.atan2(p.nz, -p.nx));
-      const ahead = Math.min(1, (station - progress.at) / arrowReach);
+      const ahead = Math.min(1, Math.max(0, station - progress.at) / (arrowReach + paintFrom));
       // Long, like road paint, so they still read from a low camera.
       size.set(1.5, 1, 2.6);
       matrix.compose(at.set(p.x, y + .07, p.z), turn, size);

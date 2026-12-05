@@ -101,10 +101,10 @@ const setup = {
   'strip-chase': speaker => speaker === 'PROFESSOR' ? [
     [null, '…Wait. WAIT. Where is my briefcase? Every graded midterm is in that briefcase!'],
     [null, 'I set it on the bench for ONE second and a prankster on a scooter grabbed it. He’s riding laps up and down THE STRIP on Cumberland Avenue!'],
-    [null, 'You’ll never catch him in those boots. Grab a scooter, pull up alongside him and snatch it back. I’ll be waiting by Walgreens!'],
+    [null, 'You’ll never catch him in those boots. Grab a scooter, hit the BOOST STRIPS on Cumberland, pull up alongside him and snatch it back. I’ll be waiting by Walgreens!'],
   ] : [
     [null, 'Oh! Did you hear? Some prankster on a scooter swiped the PROFESSOR’s briefcase of graded midterms.'],
-    [null, 'He’s riding laps up and down THE STRIP on Cumberland Avenue. Grab a scooter, pull up alongside him and snatch it back!'],
+    [null, 'He’s riding laps up and down THE STRIP on Cumberland Avenue. Grab a scooter, hit the BOOST STRIPS, pull up alongside him and snatch it back!'],
     [null, 'She’s waiting by Walgreens. Probably composing a very strongly worded email.'],
   ],
   'smokeys-sprint': [
@@ -128,7 +128,7 @@ const flightLines = (speaker, touch) => [
 // Lines for the middle of an errand: catching the prankster on The Strip.
 const caught = {
   'strip-chase': [
-    ['PRANKSTER', 'Whoa, whoa, WHOA! Okay! You got me, coonskin!'],
+    ['PRANKSTER', 'Okay, OKAY! I’m pulling over! Nobody said the guy in the hat could ride like that.'],
     ['PRANKSTER', 'I thought it was a pizza box. Who carries MIDTERMS around on game day?'],
     ['PRANKSTER', 'Tell the professor I’m sorry. And maybe… leave my name out of it. I’m in her nine a.m.'],
     [null, 'Davy got the BRIEFCASE back! Now get it to the professor.'],

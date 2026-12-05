@@ -47,6 +47,12 @@ export const rideBoostPads=[
   strip('andy-holt-east','Andy Holt Avenue at Robinson',way('w1312011829'),100,0,2.6),
   strip('twentieth','20th Street to Robinson Hall',way('w19546568'),255,0,2.45),
 
+  // The Strip: Cumberland Avenue, where Davy chases the prankster. Three on
+  // each carriageway; the wide westbound side takes two prints side by side.
+  ...[223,355.5,477].flatMap((station,i)=>[-3.2,3.2].map((offset,j)=>
+    strip('strip-west-'+(i+1)+(j?'b':'a'),'Cumberland Avenue westbound',way('w203196009'),station,offset,2.9))),
+  ...[141.5,263,396].map((station,i)=>strip('strip-east-'+(i+1),'Cumberland Avenue eastbound',way('w1073661104'),station,0,2.6)),
+
   // Fort Sanders, the Union and the academic walks.
   strip('laurel','Clinch Avenue sidewalk',way('w963578266'),112,0,0.95),
   strip('white','White Avenue',way('w19547832'),592,1.25,1.21),
@@ -85,7 +91,8 @@ export function boostCrossings(pads,heightAt){
     if(latched&&Math.hypot(ax-latched.x,az-latched.z)>halfLength+2.2)latched=null;
     for(let i=0;i<pads.length;i++){
       const p=pads[i],rx=ax-p.x,rz=az-p.z;
-      if(p===latched||Math.abs(rx)>step+halfLength||Math.abs(rz)>step+halfLength||Math.abs(heights[i]-y)>.70)continue;
+      const reach=step+Math.max(halfLength,p.halfWidth);
+      if(p===latched||Math.abs(rx)>reach||Math.abs(rz)>reach||Math.abs(heights[i]-y)>.70)continue;
       const forward=dx*p.ux+dz*p.uz;
       if(Math.abs(forward)<step*.5)continue;
       const at=-(rx*p.ux+rz*p.uz)/forward;

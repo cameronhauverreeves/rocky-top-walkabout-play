@@ -161,12 +161,12 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
   }
 
   const approach = createChallengeNavigation(canStand);
-  let currentTarget, authored, roads, directions, route, lastSearch;
+  let currentTarget, authored, roads, directions, route, lastSearch, paintFrom = 0;
   function track(pose,mode) {
     const target = game.target;
     hud.hidden = !pose || !target;
     if (hud.hidden) {
-      currentTarget = route = lastSearch = null;
+      currentTarget = route = lastSearch = null; paintFrom = 0;
       return;
     }
     const challenge = find(game.active.id);
@@ -197,12 +197,16 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
       lastSearch=origin;
       const onCourse = challenge.timed && !startLine;
       let points;
+      paintFrom = 0;
       const onRoads = roads && nearestStation(roads,...origin);
       if (onCourse || (!startLine && local && local.dist < 4)) {
         points = onCourse ? target.route : routeFromStation(authored,local.at);
       } else if (onRoads && onRoads.dist < 70) {
         // A suggested ride by road, past the boost strips, then the usual way in.
-        points = [origin,...routeFromStation(roads,onRoads.at),...target.route];
+        const ride = routeFromStation(roads,onRoads.at);
+        points = [origin,...ride,...target.route];
+        // Arrows are road paint: none on the way from the kerb out to the road.
+        paintFrom = Math.hypot(ride[0][0]-origin[0],ride[0][1]-origin[1]);
       } else {
         points = approach(origin,target,startLine);
       }
@@ -230,9 +234,10 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     const onHisTail = target.chase && direct < 70;
     if (onHisTail) {
       turn.hidden = false;
-      turn.textContent = mode === 'bike' || mode === 'scooter'
-        ? 'He’s getting away! Pull up right alongside him.'
-        : 'You’ll never catch him on foot. Grab a scooter!';
+      turn.textContent = mode !== 'bike' && mode !== 'scooter'
+        ? 'You’ll never catch him on foot. Grab a scooter!'
+        : direct < 10 ? 'Almost! Pull up right alongside him and grab it.'
+        : 'He’s getting away! Hit the boost strips to close the gap.';
     } else if (closest && direct > target.radius && route.length > .01) {
       aim = along(route, closest.at + (closest.dist > 8 ? 0 : 4));
       remaining = closest.dist + route.length - closest.at;
@@ -276,5 +281,5 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     if (nextErrand) select(nextErrand);
     else get('challenges-button').click();
   });
-  return { dialog, prepare, track, capture, receipt, dismissReceipt, get route() { return route?.points; } };
+  return { dialog, prepare, track, capture, receipt, dismissReceipt, get route() { return route?.points; }, get paintFrom() { return paintFrom; } };
 }

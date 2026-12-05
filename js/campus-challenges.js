@@ -1,7 +1,7 @@
 import { deliveryDefinitions } from './campus-deliveries.js';
 import { hillWalk } from './walk-route.js';
 import { campusWays } from './campus-ways.js';
-import { makePath, along } from './campus-surfaces.js';
+import { makePath, along, nearestOnSegment } from './campus-surfaces.js';
 import { rideBoostPads } from './ride-boosts.js';
 
 function stop(label, cleared, route, extra = {}) {
@@ -64,15 +64,38 @@ export const challenges = [
 
 const byId = new Map(challenges.map(challenge => [challenge.id, challenge]));
 
-// A moving stop rides back and forth along its line. `travel` is the total
-// distance ridden; the stop's x, z and heading are updated in place so the
-// marker, map and arrow all follow it.
+// A moving stop rides along its line: round and round a loop, or back and
+// forth along an open line. `travel` is the distance ridden (negative when he
+// has turned round on a loop); the stop's x, z and heading are updated in
+// place so the marker, map and arrow all follow it.
 export function chasePose(chase, travel) {
-  chase.path ??= makePath({ points: chase.route });
-  const length = chase.path.length, lap = ((travel % (2 * length)) + 2 * length) % (2 * length);
+  chase.path ??= makePath({ points: chase.loop ? [...chase.route, chase.route[0]] : chase.route });
+  const length = chase.path.length;
+  if (chase.loop) {
+    const at = along(chase.path, ((travel % length) + length) % length);
+    return { x: at.x, z: at.z, heading: Math.atan2(at.nz, -at.nx) + (chase.dir < 0 ? Math.PI : 0) };
+  }
+  const lap = ((travel % (2 * length)) + 2 * length) % (2 * length);
   const back = lap > length, at = along(chase.path, back ? 2 * length - lap : lap);
   const heading = Math.atan2(at.nz, -at.nx) + (back ? Math.PI : 0);
   return { x: at.x, z: at.z, heading };
+}
+
+// What the prankster shouts as the chase goes. Shown as a brief caption.
+export const chaseCues = {
+  spotted: 'PRANKSTER: “Nope! Not today!” He guns it down Cumberland!',
+  escape1: 'PRANKSTER: “Ha! Not so fast!” He stamps the deck and shoots ahead!',
+  escape2: 'PRANKSTER: “You AGAIN?!” He squeezes out one last burst!',
+  close: 'PRANKSTER: “How are you this fast?!” He’s out of tricks. Grab it!',
+  slack: 'PRANKSTER: “Too slow! Maybe try the boost strips, Daniel Boone!”',
+  dodge: 'PRANKSTER: “Ha! Wrong way!” He spins round and takes off.',
+  lost: 'He’s slowed down. Get back on Cumberland and find him.',
+};
+// How fast he wants to go for a given gap. Spotted, he never just waits.
+export function chaseSpeed(chase, gap, spotted, bursting = false) {
+  if (!spotted) return chase.cruise;
+  if (bursting) return chase.burst;
+  return gap > 70 ? chase.slack : gap > 25 ? chase.flee : chase.sprint;
 }
 export const flightChallengeGoal = 3;
 const saveKey = 'rocky-top-walkabout:challenges:v1';
@@ -125,7 +148,12 @@ export function createChallenges(storage) {
     previous = null;
     if (!resume) delete state.checkpoints[id];
     state.active = { id, step: checkpoint(id), elapsed: 0, travel: 0 };
-    for (const step of byId.get(id).steps) if (step.chase) Object.assign(step, chasePose(step.chase, 0));
+    for (const step of byId.get(id).steps) if (step.chase) {
+      step.chase.dir = 1;
+      state.active.travel = step.chase.startAt ?? 0;
+      state.active.pursuit = null;
+      Object.assign(step, chasePose(step.chase, state.active.travel));
+    }
     save();
     return true;
   }
@@ -162,7 +190,58 @@ export function createChallenges(storage) {
     const cooled = challenge.cools ? elapsed > challenge.cools : undefined;
     return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds, earnedFlight, cooled };
   }
-  function update({ x, z, y, mode, dt }) {
+  // A real chase: he rides away from Davy the whole time, just under a
+  // scooter's top speed. Davy reels him in, faster off the boost strips, and
+  // snatches the briefcase from right alongside. Cut him off head-on and he
+  // spins round. Along the way he shouts the odd taunt.
+  function pursue(step, x, z, mode, seconds) {
+    const chase = step.chase, run = state.active;
+    run.pursuit ??= { speed: chase.cruise, spotted: false, clock: 0, dodgeAt: 0, cueAt: -Infinity, close: false,
+      escapes: 0, burst: 0, escapedAt: -Infinity };
+    const p = run.pursuit;
+    p.clock += seconds;
+    p.burst = Math.max(0, p.burst - seconds);
+    const gap = Math.hypot(x - step.x, z - step.z);
+    let cue = null;
+    if (!p.spotted && gap < chase.spot && mode !== 'fly') { p.spotted = true; cue = 'spotted'; }
+    else if (p.spotted && gap > chase.lose) { p.spotted = false; p.close = false; cue = 'lost'; }
+    // Cut off head-on: Davy is on the road just ahead of him, in his way.
+    // Measured along the lap, so rounding a U-turn with Davy behind is not it.
+    const length = chase.path.length, mine = (((run.travel ?? 0) % length) + length) % length;
+    let davy = { dist: Infinity, at: 0 };
+    for (const segment of chase.path.segments) {
+      const hit = nearestOnSegment(segment, x, z);
+      if (hit.dist < davy.dist) davy = hit;
+    }
+    let lead = (davy.at - mine) * (chase.dir ?? 1);
+    lead -= Math.round(lead / length) * length;
+    if (p.spotted && davy.dist < 5 && lead > 0 && lead < 12 && gap > step.radius && p.clock >= p.dodgeAt) {
+      chase.dir = -(chase.dir ?? 1);
+      p.dodgeAt = p.clock + 6;
+      cue = 'dodge';
+    }
+    // Right on his tail: a burst while he has one left, then he is done for.
+    if (p.spotted && gap < chase.escapeGap && p.escapes < chase.escapes && p.clock - p.escapedAt > 6) {
+      p.escapes++; p.escapedAt = p.clock; p.burst = chase.burstTime;
+      p.speed = Math.max(p.speed, chase.burst - 3);
+      cue = 'escape' + p.escapes;
+    } else if (p.spotted && !p.close && p.escapes >= chase.escapes && p.burst <= 0 && gap < 8) { p.close = true; cue ??= 'close'; }
+    const want = chaseSpeed(chase, gap, p.spotted, p.burst > 0);
+    // He pulls away briskly but takes a moment to ease off.
+    p.speed += (want - p.speed) * Math.min(1, seconds * (want > p.speed ? 2.2 : 1.1));
+    if (p.spotted && gap > 70 && p.clock - p.cueAt > 12) cue ??= 'slack';
+    run.travel = (run.travel ?? 0) + seconds * p.speed * (chase.dir ?? 1);
+    Object.assign(step, chasePose(chase, run.travel));
+    if (mode !== 'fly' && p.burst <= 0 && Math.hypot(x - step.x, z - step.z) <= step.radius) return advance();
+    // The story beats always speak; the odd taunt waits its turn.
+    if (!cue || ((cue === 'slack' || cue === 'lost') && p.clock - p.cueAt < 4)) return null;
+    p.cueAt = p.clock;
+    return { type: 'chase', id: state.active.id, cue, label: chaseCues[cue] };
+  }
+  // `dt` is wall-clock time, so a race clock counts slow frames too. `frameDt`
+  // is the game's own step: a chased rider moves on it, in step with Davy's
+  // scooter, so a slow computer never hands the prankster a head start.
+  function update({ x, z, y, mode, dt, frameDt }) {
     const challenge = definition();
     if (!challenge || !Number.isFinite(x) || !Number.isFinite(z)) return null;
     if (mode === 'fly' || (challenge.timed && !rideMode(mode))) {
@@ -172,20 +251,7 @@ export function createChallenges(storage) {
     const seconds = Number.isFinite(dt) ? Math.max(0, dt) : 0;
     // A carried coffee cools from the moment Davy takes it.
     if (challenge.cools && state.active.step > 0) state.active.elapsed += seconds;
-    if (step.chase) {
-      // He cruises until Davy is close, then bolts. If Davy blocks the way
-      // ahead he turns round, so the catch has to come from behind.
-      const gap = Math.hypot(x - step.x, z - step.z), close = gap < step.chase.alarm;
-      const ahead = (x - step.x) * Math.sin(step.heading) + (z - step.z) * Math.cos(step.heading) > 0;
-      if (close && ahead && gap > step.radius) {
-        const length = 2 * (step.chase.path ??= makePath({ points: step.chase.route })).length;
-        state.active.travel = length - (((state.active.travel ?? 0) % length) + length) % length;
-        Object.assign(step, chasePose(step.chase, state.active.travel));
-      }
-      state.active.travel = (state.active.travel ?? 0) + seconds * (close ? step.chase.flee : step.chase.speed);
-      Object.assign(step, chasePose(step.chase, state.active.travel));
-      return mode !== 'fly' && Math.hypot(x - step.x, z - step.z) <= step.radius ? advance() : null;
-    }
+    if (step.chase) return pursue(step, x, z, mode, Number.isFinite(frameDt) ? Math.max(0, frameDt) : seconds);
     if (step.inspect || step.interaction) return null;
     if (challenge.timed && previous && Math.hypot(x - previous.x, z - previous.z) > 3 + seconds * 38) {
       const reset = interrupt();
