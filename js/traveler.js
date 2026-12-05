@@ -138,6 +138,18 @@ export function createTraveler(T, scene, campus, groundContactY) {
     impact={age:0,side,glance:true,hood:false,target:null,vehicle:motion.scooting?scooter.group:bicycle.group,
       reducedMotion,duration:reducedMotion?.3:.5,light:!(motion.riding||motion.scooting)};
   }
+  // Flying into the ground: Davy hits, somersaults along his line of flight,
+  // lies dazed for a moment, then gets up on foot.
+  function crashRoll(player,dx,dz,speed,reducedMotion,probe){
+    motion.speed=0;
+    clearImpact();
+    if(reducedMotion)return;
+    const length=Math.hypot(dx,dz)||1;dx/=length;dz/=length;
+    const strength=clamp((speed-6)/20,0,1);
+    const want=2.2+3.6*strength,room=clearAhead(probe,dx,dz,want+.3)-.3;
+    planTumble(player,{dx,dz,distance:Math.max(0,Math.min(want,room)),slide:0,air:.42+.18*strength,
+      apex:.45+.5*strength,spin:Math.PI*2.5,lie:.7+.3*strength,riding:false,probe,strength});
+  }
   // A passing rider knocks Davy off his feet in the direction they were going.
   function knockdown(player,dx,dz,speed,reducedMotion,probe){
     motion.speed=0;
@@ -440,5 +452,5 @@ export function createTraveler(T, scene, campus, groundContactY) {
       trails.update(flight,dt);
     } else trails.clear();
   }
-  return {motion, reset, stop, walk, boost, stumble, clip, knockdown, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
+  return {motion, reset, stop, walk, boost, stumble, clip, knockdown, crashRoll, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
 }

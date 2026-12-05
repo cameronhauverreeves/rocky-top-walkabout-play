@@ -24,7 +24,11 @@ import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
 import {createCrashFx} from './crash-fx.js';
 import {challenges,createChallenges,flightChallengeGoal} from './campus-challenges.js';
-import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,storyStep,nextStoryChallenge} from './campus-story.js';
+import {storyOpening,controlsLesson,storyOrder,storyStart,storyHostSpot,storyAfter,storyStep,nextStoryChallenge} from './campus-story.js';
+import {createGuideArrows,createGoalBeacon,createWrongWayWatch,wrongWayLines} from './guide-arrows.js';
+import {createGuideTips} from './guide-tips.js';
+import {createNoRideZones} from './ride-limits.js';
+import {crashSpeed} from './flight-physics.js';
 import {createCampusWalkerFactory} from './campus-person.js';
 import {createStoryBox} from './story-box.js';
 import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
@@ -112,6 +116,11 @@ const challengeBoard = createChallengeBoard(challengeGame, {
 }, challengeStorage);
 let delivery = null, rideFovKick = 0;
 const story = createStoryBox(get('story-box'));
+// Wayfinding and plain-words tips for newcomers.
+let guideArrows = null, goalBeacon = null;
+const wrongWay = createWrongWayWatch();
+const guideTips = createGuideTips(get('guide-tip'), challengeStorage);
+let lastWrongWay = '', doorNoticeAt = -Infinity, tipStart = null, tipTravel = 0, runSeen = false, flightLessonTried = false, lastGuidePose = null;
 // The RA who opens the story stands beside Davy outside Publix and waves
 // while talking, then stays there until Davy has walked off.
 let storyHost = null;
@@ -339,6 +348,11 @@ async function initializeWorld(showStage) {
     flight = createFlight(campus);
     followCamera = createFollowCamera(THREE, scene, camera);
     traveler = createTraveler(THREE, scene, campus, followCamera.groundContactY);
+    if (!district) {
+      guideArrows = createGuideArrows(THREE, scene, (x,z,y) => campus.surfaceHeight(x,z,y));
+      goalBeacon = createGoalBeacon(THREE, scene);
+      campus.noRide = createNoRideZones();
+    }
     if (!district) {
       rideBoosts = addRideBoosts(THREE, scene, campus);
       challengeMarker = createChallengeMarker(THREE, scene);
@@ -633,6 +647,7 @@ function frame(now) {
     // A recipient who stayed behind goes back to their day once Davy is well away.
     if(challengeMarker?.lingering)challengeMarker.dropFar(player.x,player.z,45);
     if (challengeRunning) updateChallenge(now);
+    if (active) updateGuidance(now, realDt);
     if (delivery) challengeMarker.updateHandoff(delivery.time);
     renderFrame(dt);
     if (active) {
@@ -721,7 +736,8 @@ function updatePlayer(dt) {
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
   if (flying) {
     const lift = THREE.MathUtils.clamp(Number(keys.has('Space'))-Number(keys.has('KeyQ'))+flightLift,-1,1);
-    flight.update(player,dt,{throttle:forward,turn:steer,lift,boost:run || stick.z<-.88});
+    const strike = flight.update(player,dt,{throttle:forward,turn:steer,lift,boost:run || stick.z<-.88});
+    if (strike) { crashFromFlight(strike); return; }
     const mph = String(Math.round(flight.state.speed*2.23694));
     if (get('fly-pace').textContent!==mph) get('fly-pace').textContent=mph;
     if (shouldFollow(steer, forward) && !flight.state.hover) {
@@ -971,7 +987,8 @@ function updateMode() {
   get('travel-hint').textContent = scooting ? 'Ride & steer' : riding ? 'Pedal & steer' : flying ? 'Fly & steer' : 'Walk & turn';
   get('shift-hint').textContent = scooting ? 'Brake' : riding ? 'Sprint' : flying ? 'Boost' : 'Run';
   get('action-hint-key').textContent = flying ? 'R' : 'E';
-  get('action-hint').textContent = flying ? 'Roll' : 'Interact';
+  get('action-hint').textContent = flying ? 'Roll' : riding ? 'Hop off' : 'Interact';
+  get('flight-hint').hidden = !flying;
   refreshLookHints();
   get('altitude-controls').hidden = !flying || !touchQuery.matches;
 }
@@ -1382,6 +1399,92 @@ function continueStory(next) {
   playChallenge(challenge);
   announce('New errand · ' + challenge.title);
 }
+// Guidance every frame: arrows along the route, the beacon over the goal,
+// a nudge when heading the wrong way, a door notice, and the current tip.
+function updateGuidance(now, realDt) {
+  const time = now/1000, rm = reducedMotion.matches;
+  const target = challengeRunning ? challengeGame.target : null;
+  const points = target ? challengeBoard.route : guided?.points;
+  const pose = {x:player.x,z:player.z,floorY:player.floorY};
+  const progress = guideArrows?.update(points, pose, time, {visible:!flying, reducedMotion:rm});
+  goalBeacon?.update(target, target && target === markerTarget ? markerY : undefined, player, time, rm);
+  // A new goal, or a jump across the map, starts the watch afresh.
+  const jumped = lastGuidePose && Math.hypot(player.x-lastGuidePose.x,player.z-lastGuidePose.z) > 20;
+  lastGuidePose = {x:player.x,z:player.z};
+  if (target !== lastWrongWay || jumped) { wrongWay.reset(); lastWrongWay = target; }
+  const moving = flying ? flight.state.speed > 3 : Math.abs(traveler.motion.speed) > .8 || keys.size > 0;
+  if (target && progress && !story.showing && !delivery && !target.chase &&
+      wrongWay.check(time, progress.remaining, progress.dist, moving))
+    announce(wrongWayLines[Math.floor(Math.random()*wrongWayLines.length)]);
+  // Bumped a walk-in building's door on a ride.
+  if (traveler.motion.doorBlocked) {
+    if (time - doorNoticeAt > 4) {
+      announce((touchQuery.matches ? 'Rides stay outside ' : 'Scooters stay outside ') + traveler.motion.doorBlocked +
+        (touchQuery.matches ? '. Tap Get off to walk in.' : '. Press E to hop off and walk in.'));
+      doorNoticeAt = time;
+    }
+    traveler.motion.doorBlocked = null;
+  }
+  // Tips: how far Davy has travelled, and whether he has run.
+  if (tipStart) {
+    tipTravel += Math.hypot(player.x - tipStart.x, player.z - tipStart.z);
+    tipStart = {x:player.x, z:player.z};
+  }
+  if (!flying && !riding && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && Math.abs(traveler.motion.speed) > .5) runSeen = true;
+  if (flying && !flightLessonTried && !guideTips.active) { flightLessonTried = true; startFlightLesson(); }
+  guideTips.hide(story.showing || document.querySelector('dialog[open]') !== null);
+  guideTips.update(time);
+}
+function startWalkLesson() {
+  const touch = touchQuery.matches;
+  const key = k => '<kbd>'+k+'</kbd>';
+  tipStart = {x:player.x, z:player.z}; tipTravel = 0; runSeen = false;
+  const from = tipTravel;
+  let rodeAt = null;
+  guideTips.start('walk', [
+    {html: touch ? 'Push the <b>stick</b> forward to walk.' : 'Hold '+key('↑')+' to walk. '+key('←')+' '+key('→')+' turn.',
+      done: () => tipTravel - from > 6},
+    {html: touch ? 'Push the stick all the way to <b>run</b>.' : 'Hold '+key('Shift')+' as well to <b>run</b>.',
+      done: () => runSeen || riding || touch && traveler.motion.speed > 3},
+    {html: touch ? 'Walk up to a scooter and tap <b>Ride</b>.' : 'Walk up to a scooter and press '+key('E')+' to hop on.',
+      done: () => { if (riding && rodeAt === null) rodeAt = tipTravel; return riding; }},
+    {html: 'Follow the <b>orange arrows</b> on the ground to the glowing beacon.',
+      done: () => rodeAt !== null && tipTravel - rodeAt > 120 || challengeGame.active?.id !== 'game-ball' || challengeGame.active?.step > 0},
+    {html: touch ? 'Tap <b>Get off</b> to hop off the scooter.' : 'Press '+key('E')+' to <b>hop off</b> the scooter.',
+      done: () => !riding},
+  ]);
+}
+function startFlightLesson() {
+  const touch = touchQuery.matches, key = k => '<kbd>'+k+'</kbd>';
+  let from = null;
+  const height = () => flight.state.y;
+  guideTips.start('fly', [
+    {html: touch ? 'Push the stick to fly and steer.' : 'Hold '+key('↑')+' to fly forward. '+key('←')+' '+key('→')+' to turn.',
+      done: () => flight.state.speed > 16},
+    {html: touch ? 'Hold <b>Climb</b> to go up.' : 'Hold '+key('Space')+' to <b>climb</b>.',
+      done: () => { from ??= height(); return height() - from > 8; }},
+    {html: touch ? 'Hold <b>Dive</b> to come down.' : 'Hold '+key('Q')+' to <b>dive</b>.',
+      done: () => { const h = height(); if (from === null || h > from) from = h; return from - h > 6; }},
+    {html: touch ? 'Tap <b>Land</b> to land. Or dive into the ground for a dramatic entrance.' :
+      'Press '+key('F')+' to <b>land</b>. Or dive into the ground for a dramatic entrance.',
+      done: () => !flying},
+  ]);
+}
+// Diving into the ground: a soft touchdown lands, a fast one rolls.
+const crashLandings = ['Nailed the landing. Mostly.','Ten out of ten for enthusiasm.',
+  'The ground was closer than it looked.','Davy has rejoined the pedestrians.'];
+function crashFromFlight(strike) {
+  setTravelMode('walk');
+  if (flying) return;
+  if (strike.speed < crashSpeed) { announce('Touched down'); return; }
+  const rm = reducedMotion.matches, point = {x:player.x,y:player.floorY,z:player.z};
+  traveler.crashRoll(player,strike.dx,strike.dz,strike.speed,rm,crashProbe);
+  fx?.impact(point,{strength:Math.min(1,strike.speed/30),kind:'davy',dx:strike.dx,dz:strike.dz,reducedMotion:rm});
+  fx?.dust(point,.8,strike.dx,strike.dz);
+  crashSound('thud',point,.5);crashSound('whoosh',point,.3);
+  announce(crashLandings[Math.floor(Math.random()*crashLandings.length)]);
+}
+
 // Play: carry on with the story. A new player starts outside Publix and
 // heads to Robinson Hall for the game ball; a returning one picks up their
 // errand where it begins.
@@ -1405,7 +1508,10 @@ function play() {
   refreshHud(); refreshMaps(); renderFrame();
   if (opening) {
     releaseControls();
-    story.open(storyOpening,{reducedMotion:reducedMotion.matches,onClose:()=>canvas.focus({preventScroll:true})});
+    story.open([...storyOpening,...controlsLesson(touchQuery.matches)],{reducedMotion:reducedMotion.matches,onClose:()=>{
+      canvas.focus({preventScroll:true});
+      startWalkLesson();
+    }});
   }
 }
 

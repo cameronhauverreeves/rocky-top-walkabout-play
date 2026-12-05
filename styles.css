@@ -671,6 +671,23 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 .story-next[hidden] { display:none; }
 .story-hint { position:absolute; left:26px; bottom:-26px; color:#fbefd6; font:600 11px var(--mono); text-shadow:0 1px 3px #000a; }
 .story-hint kbd { padding:0 4px; border:1px solid #fbefd699; border-radius:3px; }
+/* One plain-words tip at a time, at the top of the view, ticked off when done. */
+.guide-tip {
+  position:absolute; top:clamp(14px,3vh,26px); left:50%; transform:translateX(-50%); z-index:5;
+  display:flex; align-items:center; gap:12px; max-width:min(560px,calc(100% - 520px)); min-width:260px;
+  padding:12px 18px; color:#1d3533; background:#fbefd6; border:3px solid #1d3533; border-radius:10px;
+  box-shadow:0 0 0 3px #f6a047, 0 10px 26px #0f1c1a80; font:700 clamp(14px,1.6vw,18px)/1.35 var(--mono);
+  pointer-events:none; transition:background .25s;
+}
+.guide-tip kbd { display:inline-block; min-width:1.5em; padding:1px 7px; text-align:center; color:#1d3533; border:2px solid #1d3533; border-bottom-width:4px; border-radius:5px; background:#fff; font:800 .95em/1.2 "Segoe UI", system-ui, sans-serif; }
+.guide-tip-mark { flex:none; width:28px; height:28px; border-radius:50%; background:#f6a047; display:grid; place-items:center; }
+.guide-tip-mark::before { content:'!'; font:900 17px var(--mono); color:#20150a; }
+.guide-tip.is-done { background:#e2f0c9; }
+.guide-tip.is-done .guide-tip-mark { background:#4f8f4a; }
+.guide-tip.is-done .guide-tip-mark::before { content:'✓'; color:#fff; }
+@media (max-width:900px) { .guide-tip { max-width:calc(100% - 24px); top:auto; bottom:150px; } }
+#flight-hint[hidden] { display:none; }
+
 /* E moves the conversation on, so hide the ride and inspect prompt meanwhile. */
 .stage:has(#story-box:not([hidden])) .inspect-button { display:none; }
 @keyframes story-bob { from { transform:translateY(-2px); } to { transform:translateY(3px); } }

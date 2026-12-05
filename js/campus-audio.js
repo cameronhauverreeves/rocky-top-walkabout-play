@@ -4,6 +4,7 @@ import {recordedRate,soundClips} from './campus-audio-clips.js';
 import {hperLocal,hperPoint} from './hper.js';
 import {racketContacts} from './hper-rallies.js';
 import {createTailgateRadio,radioSpeaker} from './tailgate-radio.js';
+export const tailgateRadioOn=false;
 
 const limit = (n,min,max)=>Math.max(min,Math.min(max,n));
 function falloff(distance,near,far) {
@@ -90,7 +91,9 @@ export function createCampusAudio({quarry=false}={}) {
     echo=context.createDelay(.25);echo.delayTime.value=.097;
     const echoFilter=context.createBiquadFilter();echoFilter.type='lowpass';echoFilter.frequency.value=1780;
     echo.connect(echoFilter);echoFilter.connect(master);
-    if(!quarry){radio=createTailgateRadio();radio.setVolume(volume);}
+    // The Fulmer tailgate radio is switched off: the streamed track did not
+    // sound like Rocky Top, and the real song is not ours to play.
+    if(!quarry&&tailgateRadioOn){radio=createTailgateRadio();radio.setVolume(volume);}
     return true;
   }
   async function loadBank(){

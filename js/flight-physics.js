@@ -2,13 +2,16 @@
 const clamp = (value, min, max) => Math.min(max,Math.max(min,value));
 const blend = (rate, dt) => -Math.expm1(-rate*dt);
 const floorClearance = 2.1;
+// Holding dive into the ground (rather than gliding down) ends the flight:
+// fast enough and Davy hits and rolls, slower and he simply touches down.
+export const crashSpeed = 8;
 
 export function createFlight(campus) {
   const {minX,maxX,minZ,maxZ} = campus.bounds;
   const state = {y:0,yaw:0,pitch:0,bank:0,speed:0,boost:0,hover:false,roll:0};
   let verticalSpeed = 0, stickPitch = 0, launchTime = 0, ceiling = 260;
   let underCover = false, coveredFloor = 0;
-  let rollTime = 0, rollDirection = 0, clearance = 0;
+  let rollTime = 0, rollDirection = 0, clearance = 0, strike = null;
 
   function launch(player, preset = {}) {
     state.y = preset.y ?? player.floorY;
@@ -74,6 +77,9 @@ export function createFlight(campus) {
     liftSpeed = Math.min(liftSpeed,Math.sqrt(2*19*Math.max(0,ceiling-state.y)));
     verticalSpeed += clamp((liftSpeed-verticalSpeed)*3,-28,29)*h;
     const nextY = Math.min(ceiling,Math.max(ground+margin,state.y+verticalSpeed*h));
+    // Diving with the ground right below: report the strike for the game to resolve.
+    if (!strike && lift < -.4 && !underCover && launching === 0 && nextY <= ground+margin+.15 && verticalSpeed < .5)
+      strike = {speed:Math.hypot(forwardSpeed,verticalSpeed),dx:fx,dz:fz,y:ground};
     if (underCover) {
       const roof = campus.flightFloor(player.x,player.z);
       state.y = Math.min(nextY,Math.max(ground,underside!==undefined ? underside-1.95 : roof-2.4));
@@ -125,6 +131,7 @@ export function createFlight(campus) {
   }
 
   function update(player,dt,{throttle=0,turn=0,lift=0,boost=0} = {}) {
+    strike = null;
     if (!(dt>0)) return;
     if (state.hover && !(throttle || turn || lift || boost)) return;
     state.hover=false;
@@ -141,6 +148,7 @@ export function createFlight(campus) {
       state.roll = rollDirection*2*Math.PI*eased;
       if (rollTime===1) state.roll=rollDirection=0;
     }
+    return strike;
   }
   return {state,launch,update,roll};
 }

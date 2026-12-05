@@ -24,8 +24,26 @@ export const storyOpening = [
   ['RESIDENT ASSISTANT', 'I’m the RA at ROBINSON HALL. I’m just on a snack run, but we have a situation.'],
   ['RESIDENT ASSISTANT', 'Saturday’s GAME BALL got delivered to Robinson by mistake. It’s sitting on our front desk.'],
   ['RESIDENT ASSISTANT', 'Neyland’s EQUIPMENT MANAGER is pacing a trench into the sideline. Get over to Robinson, grab the ball and run it to the stadium!'],
-  ['RESIDENT ASSISTANT', 'Follow the arrow at the top of the screen. And watch out for the scooter kids. They do NOT brake.'],
+  ['RESIDENT ASSISTANT', 'And watch out for the scooter kids. They do NOT brake.'],
 ];
+
+// The RA then walks a newcomer through the controls, in plain words.
+export function controlsLesson(touch = false) {
+  const say = text => ['RESIDENT ASSISTANT', text];
+  return touch ? [
+    say('Now, you look like you haven’t been on campus since 1836, so here’s the quick version.'),
+    say('Push the STICK in the corner to walk. Push it further to run.'),
+    say('Those two SCOOTERS by the carts are free. Walk up to one and tap the RIDE button that pops up.'),
+    say('Tap GET OFF when you arrive. Scooters stay outside buildings, so you’ll walk in.'),
+    say('Then follow the ORANGE ARROWS on the ground, and head for the big glowing BEACON. That’s Robinson. Go!'),
+  ] : [
+    say('Now, you look like you haven’t been on campus since 1836, so here’s the quick version.'),
+    say('ARROW KEYS to walk: UP goes forward, LEFT and RIGHT turn. Hold SHIFT to run.'),
+    say('Those two SCOOTERS by the carts are free. Walk right up to one and press E to hop on.'),
+    say('Press E again to hop off. Scooters stay outside buildings, so you’ll walk in.'),
+    say('Then follow the ORANGE ARROWS on the ground, and head for the big glowing BEACON. That’s Robinson. Go!'),
+  ];
+}
 
 // What each person says when Davy finishes their errand.
 const thanks = {
@@ -99,9 +117,11 @@ const finale = [
   [null, 'Campus is yours, Davy. And if you ever want a real test of speed, open CHALLENGES and race SMOKEY’S SPRINT.'],
 ];
 // Whoever is talking breaks the news, then the game makes it official.
-const flightLines = speaker => [
+const flightLines = (speaker, touch) => [
   ...(speaker ? [[speaker, 'Oh, and before I forget: word from the top is you’ve earned your WINGS, Davy. Don’t ask me how that works. The physics department signed off.']] : []),
-  [null, 'Davy unlocked FLIGHT! Press F to take off over campus.'],
+  [null, 'Davy unlocked FLIGHT!'],
+  touch ? [null, 'Tap FLY to take off. Push the STICK to steer, hold CLIMB to go up, DIVE to come down, and tap LAND when you’re done.']
+    : [null, 'Press F to take off. Arrow keys steer, hold SPACE to climb, hold Q to dive, and press F again to land.'],
 ];
 
 // Lines for the middle of an errand: catching the prankster on The Strip.
@@ -129,14 +149,14 @@ export function nextStoryChallenge(record) {
 
 // The conversation after finishing an errand, and the errand it sets up.
 // The speaker of the thanks carries on into the setup lines.
-export function storyAfter(event, record) {
+export function storyAfter(event, record, { touch = false } = {}) {
   const said = (typeof thanks[event.id] === 'function' ? thanks[event.id](event) : thanks[event.id]) ?? [];
   const speaker = said.findLast(([name]) => name)?.[0] ?? null;
   const voice = lines => lines.map(([name, text]) => [name ?? speaker, text]);
   const lines = said.map(([name, text]) => [name, text.replace('{time}', storyTime(event.elapsed ?? 0))]);
   if (event.personalBest && event.id === 'smokeys-sprint' && record(event.id)?.finishes > 1)
     lines.push([speaker, 'That’s a new personal best!']);
-  if (event.earnedFlight) lines.push(...flightLines(speaker));
+  if (event.earnedFlight) lines.push(...flightLines(speaker, touch));
   const next = nextStoryChallenge(record);
   const setUp = typeof setup[next] === 'function' ? setup[next](speaker) : setup[next];
   if (next) lines.push(...voice(setUp));

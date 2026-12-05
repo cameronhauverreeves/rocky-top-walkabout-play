@@ -1,0 +1,148 @@
+// Wayfinding for new players: glowing chevrons painted on the ground along
+// the route ahead, a tall beacon over the goal, and a watcher that notices
+// when Davy is heading the wrong way.
+import { makePath, along, nearestOnSegment } from './campus-surfaces.js';
+
+export const arrowSpacing = 4.5, arrowReach = 72;
+
+// Where Davy is along a route: distance from it and how far along it he is.
+export function routeProgress(path, x, z) {
+  let best = { dist: Infinity, at: 0 };
+  for (const segment of path.segments) {
+    const near = nearestOnSegment(segment, x, z);
+    if (near.dist < best.dist) best = near;
+  }
+  return { ...best, remaining: Math.max(0, path.length - best.at) + best.dist };
+}
+
+// Stations for the chevrons ahead of Davy, marching forward over time.
+export function arrowStations(length, at, time = 0) {
+  const start = at + 3 + (time * 3) % arrowSpacing, end = Math.min(length - 1.5, at + arrowReach);
+  const stations = [];
+  for (let s = start; s <= end; s += arrowSpacing) stations.push(s);
+  return stations;
+}
+
+export function createGuideArrows(T, scene, heightAt) {
+  // A flat chevron pointing along +Z.
+  const shape = new T.Shape();
+  shape.moveTo(-.75, -.32); shape.lineTo(0, .42); shape.lineTo(.75, -.32);
+  shape.lineTo(.47, -.5); shape.lineTo(0, -.04); shape.lineTo(-.47, -.5); shape.closePath();
+  const geometry = new T.ShapeGeometry(shape);
+  geometry.rotateX(Math.PI / 2);
+  const material = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .92, depthWrite: false,
+    side: T.DoubleSide, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+  const count = Math.ceil(arrowReach / arrowSpacing) + 2;
+  const mesh = new T.InstancedMesh(geometry, material, count);
+  mesh.name = 'Route arrows'; mesh.frustumCulled = false; mesh.count = 0;
+  scene.add(mesh);
+  const bright = new T.Color('#ffd27a'), deep = new T.Color('#f08a2c'), color = new T.Color();
+  const matrix = new T.Matrix4(), turn = new T.Quaternion(), up = new T.Vector3(0, 1, 0);
+  const at = new T.Vector3(), size = new T.Vector3();
+  let lastPoints = null, path = null, heights = new Map();
+
+  function update(points, pose, time, { visible = true, reducedMotion = false } = {}) {
+    if (!visible || !points || points.length < 2) { mesh.visible = false; return null; }
+    if (points !== lastPoints) { lastPoints = points; path = makePath({ points }); heights = new Map(); }
+    if (!(path.length > 2)) { mesh.visible = false; return null; }
+    const progress = routeProgress(path, pose.x, pose.z);
+    mesh.visible = progress.dist < 45;
+    if (!mesh.visible) return progress;
+    const stations = arrowStations(path.length, progress.at, reducedMotion ? 0 : time);
+    let hint = pose.floorY, n = 0;
+    for (const station of stations) {
+      const p = along(path, station), key = Math.round(station / 1.5);
+      let y = heights.get(key);
+      if (y === undefined) {
+        y = heightAt(p.x, p.z, hint);
+        if (!Number.isFinite(y)) continue;
+        heights.set(key, y);
+      }
+      hint = y;
+      // Along the path is (nz, -nx); the chevron points along +Z.
+      turn.setFromAxisAngle(up, Math.atan2(p.nz, -p.nx));
+      const ahead = (station - progress.at) / arrowReach;
+      size.setScalar(1.15 - .35 * ahead);
+      matrix.compose(at.set(p.x, y + .07, p.z), turn, size);
+      mesh.setMatrixAt(n, matrix);
+      // A soft glow that runs forward along the line.
+      const wave = reducedMotion ? .5 : .5 + .5 * Math.sin(station * .45 - time * 6);
+      mesh.setColorAt(n, color.copy(deep).lerp(bright, wave * (1 - ahead * .6)));
+      if (++n >= count) break;
+    }
+    mesh.count = n;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    return progress;
+  }
+  return { update, mesh };
+}
+
+// A tall column of light over the goal, visible from across campus.
+export function createGoalBeacon(T, scene) {
+  const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  let map = null;
+  if (canvas) {
+    canvas.width = 4; canvas.height = 128;
+    const g = canvas.getContext('2d'), fade = g.createLinearGradient(0, 0, 0, 128);
+    fade.addColorStop(0, 'rgba(255,214,140,0)'); fade.addColorStop(.55, 'rgba(255,170,80,.55)');
+    fade.addColorStop(1, 'rgba(255,190,100,.95)');
+    g.fillStyle = fade; g.fillRect(0, 0, 4, 128);
+    map = new T.CanvasTexture(canvas);
+  }
+  const material = new T.MeshBasicMaterial({ color: 0xffb65c, map, transparent: true, depthWrite: false,
+    side: T.DoubleSide, toneMapped: false, opacity: .8 });
+  const height = 90;
+  const column = new T.Mesh(new T.CylinderGeometry(1.1, 1.6, height, 20, 1, true), material);
+  const core = new T.Mesh(new T.CylinderGeometry(.28, .4, height, 10, 1, true), material.clone());
+  core.material.opacity = .95;
+  const beacon = new T.Group();
+  beacon.name = 'Goal beacon'; beacon.add(column, core); beacon.visible = false;
+  column.position.y = core.position.y = height / 2;
+  scene.add(beacon);
+  function update(target, y, pose, time, reducedMotion = false) {
+    if (!target || !Number.isFinite(y)) { beacon.visible = false; return; }
+    const distance = Math.hypot(target.x - pose.x, target.z - pose.z);
+    // Fades out as Davy arrives, so the marker itself takes over up close.
+    const show = Math.max(0, Math.min(1, (distance - 14) / 26));
+    beacon.visible = show > 0;
+    if (!beacon.visible) return;
+    beacon.position.set(target.x, y, target.z);
+    const pulse = reducedMotion ? 1 : .85 + .15 * Math.sin(time * 2.4);
+    column.material.opacity = .55 * show * pulse;
+    core.material.opacity = .9 * show;
+    const grow = 1 + Math.min(1.5, distance / 400);
+    beacon.scale.set(grow, 1, grow);
+  }
+  return { update, group: beacon };
+}
+
+// Notices Davy drifting away from the goal: the distance still to go has
+// grown by `rise` metres over the last few seconds, or he is well off route.
+export function createWrongWayWatch({ rise = 28, window = 7, offRoute = 45, cooldown = 22 } = {}) {
+  let samples = [], quietUntil = -Infinity, offSince = null;
+  return {
+    reset() { samples = []; offSince = null; },
+    check(time, remaining, distanceFromRoute, moving) {
+      if (!Number.isFinite(remaining)) return false;
+      samples.push([time, remaining]);
+      while (samples.length && samples[0][0] < time - window) samples.shift();
+      const best = Math.min(...samples.map(([, r]) => r));
+      offSince = distanceFromRoute > offRoute ? offSince ?? time : null;
+      const drifting = moving && remaining - best > rise;
+      const lost = offSince !== null && time - offSince > 4;
+      if ((drifting || lost) && time >= quietUntil) {
+        quietUntil = time + cooldown; samples = []; offSince = null;
+        return true;
+      }
+      return false;
+    },
+  };
+}
+
+export const wrongWayLines = [
+  'Wrong way, Davy! Follow the orange arrows.',
+  'Hold your horses! The arrows on the ground point the right way.',
+  'That’s not it. Look for the glowing beacon and the orange arrows.',
+  'Turned around? The orange arrows will get you back on track.',
+];

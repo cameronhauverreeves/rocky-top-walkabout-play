@@ -148,6 +148,11 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const bodyY = dropping ? currentY : floor;
     // At riding speed the encounter system handles vehicle contact with its crash animation.
     if (Math.abs(motion.speed)<1.1 && parkedCarBlocks?.(x,z,bodyY)) return false;
+    // Walk-in buildings stop a ride at the door (leaving one is always allowed).
+    const doorway = campus.noRide?.(tipX,tipZ) ?? campus.noRide?.(x,z);
+    if (doorway && !campus.noRide(player.x,player.z)) {
+      motion.doorBlocked = doorway; return false;
+    }
     if (!Number.isFinite(floor) || !campus.canStand(x,z,currentY)) {
       contactX=x; contactZ=z; contactY=currentY; return false;
     }
