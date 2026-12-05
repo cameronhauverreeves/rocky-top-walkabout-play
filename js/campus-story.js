@@ -94,8 +94,8 @@ const setup = {
   ],
   'birdie-duty': [
     [null, 'Different favor. The badminton team at HPER just smashed their very last SHUTTLECOCK.'],
-    [null, 'The GEAR VOLUNTEER is outside HPER on Andy Holt with a fresh tube. The captain is inside, about to forfeit!'],
-    [null, 'Hurry! Badminton waits for no one!'],
+    [null, 'The club volunteer has a spare tube over by HODGES LIBRARY. He promised the first-timers he’d meet them on PED WALKWAY and walk them to practice.'],
+    [null, 'Could you take the tube ahead to the CAPTAIN inside HPER? They’re tied at twenty and nobody wants to call it a draw.'],
   ],
   // The professor tells it first-hand; anyone else passes the news along.
   'strip-chase': speaker => speaker === 'PROFESSOR' ? [

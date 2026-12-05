@@ -33,7 +33,12 @@ export const publixToRobinson = [[-764.7,386.5],[-751.3,413.6],[-686.3,545.1],[-
 const entrance = robinsonPoint(0, -3.72), door = robinsonPoint(0, .1);
 const desk = robinsonPoint(.1, 4.6);
 const notebook = [28, -61.82], sealGuide = [71.889, -103.498];
-const shuttlePickup = hperPoint(13.5, 40);
+// From the club meeting point outside Hodges, follow Ped Walkway west to
+// the Andy Holt sidewalk, then turn into the HPER courtyard.
+const andyHoltTurn = robinsonToHodges.findIndex(([x,z]) => x === -281.28 && z === 208.76);
+const hodgesToHper = [...robinsonToHodges.slice(andyHoltTurn,-1).reverse(),
+  [-279.25,216.45],[-278.21,220.37],[-276.78,225.8],[-282.95,231.17],hperPoint(13.5,40)];
+const shuttlePickup = hodgesToHper[0];
 const courtside = hperPoint(-11.8, 24.3);
 // Seconds a coffee stays hot once Davy takes it: running the 500 m climb
 // barely makes it; a scooter has time to spare.
@@ -99,17 +104,18 @@ export const deliveryDefinitions = [
   },
   {
     id:'birdie-duty',title:'Birdie Duty',timed:false,startMode:'walk',
-    description:'Meet the gear volunteer outside HPER, then take a fresh tube of shuttlecocks under the overhang and into the badminton gym.',
-    start:hperPoint(18,45),lookAt:shuttlePickup,item:'shuttles',
-    pickup:{label:'Meet the HPER gear volunteer on Andy Holt',interaction:'Take the shuttlecocks',
-      cleared:'Shuttlecocks collected',person:'Gear volunteer',y:42.46,actorAt:hperPoint(12,40),route:[hperPoint(18,45),shuttlePickup]},
+    description:'The badminton club volunteer is waiting outside Hodges for the first-time players. Take his spare shuttles to the captain at HPER so the match can keep going.',
+    start:robinsonToHodges.at(-1),lookAt:shuttlePickup,item:'shuttles',
+    pickup:{label:'Meet the club volunteer on Ped Walkway outside Hodges',interaction:'Take the shuttlecocks',
+      cleared:'Shuttlecocks collected',person:'Gear volunteer',y:47.06,actorAt:[12.5,-46.6],route:[robinsonToHodges.at(-1),shuttlePickup]},
     handoff:{label:'Deliver the shuttlecocks to the badminton captain',interaction:'Give the captain the shuttlecocks',
       cleared:'Fresh shuttles for the next rally',person:'Badminton captain',actorAt:hperPoint(-12.6,25.35),
       directions:[
-        {at:shuttlePickup, text:'Walk under the brick overhang and take the gym doors on your left.'},
+        {at:shuttlePickup, text:'Follow Ped Walkway west from Hodges toward HPER.'},
+        {at:hodgesToHper.at(-1), text:'Walk under the brick overhang and take the gym doors on your left.'},
         {at:hperPoint(-3,9), text:'Turn toward the courtside benches to find the captain.'},
       ],
-      route:[shuttlePickup,...[[13.5,30],[13.5,9],[1.5,9],[-3,9],[-3,24.3]].map(p=>hperPoint(...p)),courtside], y:43.18},
+      route:[...hodgesToHper,...[[13.5,30],[13.5,9],[1.5,9],[-3,9],[-3,24.3]].map(p=>hperPoint(...p)),courtside], y:43.18},
   },
   {
     id:'hot-coffee',title:'Hot Coffee, Steep Hill',timed:false,startMode:'scooter',cools:coffeeHotSeconds,

@@ -42,13 +42,11 @@ function buildGraph() {
   const sprint = challenges.find(c => c.id === 'smokeys-sprint');
   const cycleway = campusWays.find(way => way.id === 'w1474042886');
   addLine([cycleway.points[0],sprint.steps[0].route[0]],true);
-  // The property-to-campus trail and the HPER courtyard each have a short apron
+  // The property-to-campus trail has a short apron
   // between the surveyed route and the nearest mapped sidewalk intersection.
   addLine([[915.25,-577.89],...trailPoints],true);
   // Walk over Henley at the West Hill Avenue intersection before heading west.
   addLine([[909.36,-588.03],[900.15,-583.58],[890.96,-579.9],[888.5,-578.74]]);
-  const hper = challenges.find(c => c.id === 'birdie-duty');
-  addLine([[-282.95,231.17], hper.steps[0].route.at(-1)],true);
   return {nodes,edges};
 }
 
