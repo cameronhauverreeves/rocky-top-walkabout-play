@@ -456,6 +456,7 @@ const crashLines={
   hood:['Hood ornament!','Bonk! Mind the cars.'],
   pratfall:['Bonk!','That car came out of nowhere.'],
   flattened:['Hit and run!','Flattened!','Watch the bike lane!'],
+  clip:['Clipped!','Sideswiped!','Sorry! Can\'t stop!','Coming through!','Excuse me!'],
 };
 const crashLine=kind=>{const list=crashLines[kind];return list[Math.floor(Math.random()*list.length)];};
 let strikeCount=0,strikeUntil=0;
@@ -465,7 +466,25 @@ function crashSound(kind,point,gain,options){
   const level=gain*Math.max(0,Math.min(1,(45-distance)/35));
   if(level>.004)audio.crash(kind,point,level,options);
 }
+// Brushing past someone at speed: they spin away to the side, Davy rides on.
+function clipCollision(hit,now){
+  const target=hit.target,rm=reducedMotion.matches;
+  const speed=flying?flight.state.speed:Math.abs(traveler.motion.speed);
+  const point={x:target.x,y:flying?target.y:player.floorY,z:target.z};
+  if(!flying)traveler.clip(hit.side,rm);
+  fx?.impact(point,{strength:.3+Math.min(.3,speed/40),kind:'clip',dx:hit.dx,dz:hit.dz,reducedMotion:rm,glance:true,
+    carry:target.carry??'papers',sparks:target.kind==='rider'});
+  fx?.daze(target);
+  crashSound('thud',point,.3);crashSound('whoosh',point,.25,{rate:1.25});
+  if(target.kind==='rider'||riding)crashSound('clatter',point,.18);
+  if(flying){
+    strikeCount=now<strikeUntil?strikeCount+1:1;strikeUntil=now+2500;
+    announce(strikeCount>=3?'Strike! '+strikeCount+' down':strikeCount===2?'Double!':'Clipped!');
+  }else if(now>=clipQuietUntil){clipQuietUntil=now+4000;announce(crashLine('clip'));}
+}
+let clipQuietUntil=0;
 function playerCollision(hit,now){
+  if(hit.glancing)return clipCollision(hit,now);
   const target=hit.target,rm=reducedMotion.matches;
   const mode=flying?'fly':riding?'ride':'walk';
   const speed=flying?flight.state.speed:Math.abs(traveler.motion.speed);
@@ -575,7 +594,7 @@ function frame(now) {
       const hit=encounters.update(dt,before,activityViewer,flying?flight.state.yaw:traveler.motion.yaw,groups,
         {reducedMotion:reducedMotion.matches,hold:flying?0:.85,reach:flying?2.9:1.35});
       if(hit){
-        if(!flying&&hit.fraction<1&&player.fallSpeed==null){
+        if(!flying&&!hit.glancing&&hit.fraction<1&&player.fallSpeed==null){
           const x=oldX+(player.x-oldX)*hit.fraction,z=oldZ+(player.z-oldZ)*hit.fraction;
           if(campus.canStand(x,z,player.floorY)){player.x=x;player.z=z;player.floorY=campus.surfaceHeight(x,z,player.floorY);}
         }

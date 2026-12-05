@@ -25,6 +25,34 @@ export function intersection(ax,az,bx,bz,target,margin) {
   return entry;
 }
 
+// How far off the centre line a contact can be and still count as a full hit,
+// as a share of the combined reach. Beyond it the rider only clips them.
+export const glanceShare=.55, clipSpeed=3.5, clipFling=10;
+
+// The person's offset from the line of travel at contact: a share near 0 is
+// dead centre, near 1 is a brush with the edge. Only people and riders glance.
+export function glance(from,target,dx,dz,t,riderSpeed){
+  if(riderSpeed<clipSpeed||target.kind!=='person'&&target.kind!=='rider')return null;
+  const length=Math.hypot(dx,dz);
+  if(length<1e-6)return null;
+  const ux=dx/length,uz=dz/length;
+  // Rider position relative to the target at the moment of contact.
+  const fraction=Number.isFinite(t)?t:0;
+  const px=from.x-(target.prevX??target.x)+dx*fraction,pz=from.z-(target.prevZ??target.z)+dz*fraction;
+  const along=px*ux+pz*uz,ox=px-along*ux,oz=pz-along*uz,offset=Math.hypot(ox,oz);
+  let reach=target.radius+.31;
+  if(target.kind!=='person'){
+    const s=Math.sin(target.yaw??0),c=Math.cos(target.yaw??0);
+    reach=target.halfWidth*Math.abs(-uz*c-ux*s)+target.halfLength*Math.abs(-uz*s+ux*c)+.31;
+  }
+  if(offset<glanceShare*reach)return null;
+  // Out from the rider's line, with a little of the rider's own motion.
+  const outX=-ox/offset,outZ=-oz/offset,fx=outX+ux*.55,fz=outZ+uz*.55,f=Math.hypot(fx,fz);
+  // Which side of the rider they were on: right is +1, as for the full hit.
+  const side=outX*-uz+outZ*ux>=0?1:-1;
+  return {dx:fx/f,dz:fz/f,side,share:offset/reach};
+}
+
 export function createScooterEncounters() {
   const ignored=new Map();
   let dodged=new WeakSet();
@@ -60,9 +88,18 @@ export function createScooterEncounters() {
       if(!dodged.has(target)){target.react?.('dodge',side,{reducedMotion});dodged.add(target);}
       return;
     }
-    ignored.set(target,1.6);cooldown=hold;
+    ignored.set(target,1.6);
     const dx=to.x-from.x-(target.x-(target.prevX??target.x)),dz=to.z-from.z-(target.z-(target.prevZ??target.z));
     const travel=Math.hypot(dx,dz),speed=travel/dt;
+    const clip=glance(from,target,dx,dz,first,riderSpeed);
+    if(clip){
+      // Caught on the edge of the path: knock them sideways and carry on.
+      cooldown=Math.min(hold,.2);
+      const fling=Math.min(15,Math.max(clipFling,speed*1.2));
+      target.react?.('hit',clip.side,{dx:clip.dx,dz:clip.dz,speed:fling,glancing:true,reducedMotion});
+      return {target,side:clip.side,fraction:first,speed,glancing:true,dx:clip.dx,dz:clip.dz};
+    }
+    cooldown=hold;
     target.react?.('hit',side,{dx:dx/travel,dz:dz/travel,speed,reducedMotion});
     return {target,side,fraction:first,speed};
   }

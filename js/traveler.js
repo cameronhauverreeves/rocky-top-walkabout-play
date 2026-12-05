@@ -9,6 +9,8 @@ import {createFlightTrails} from './flight-trails.js';
 
 const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const blend = (rate, dt) => 1 - Math.exp(-rate * dt);
+// Share of speed kept after clipping someone.
+export const clipKeep=.88;
 export const angleDifference = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 function contactShadow(T) {
@@ -127,6 +129,15 @@ export function createTraveler(T, scene, campus, groundContactY) {
       duration:reducedMotion ? .36 : hood ? 1.28 : riding ? .78 : .55,light:!riding};
     return hood?'hood':'stumble';
   }
+  // Clipping someone on the way past: a shoulder check and a wobble, with
+  // most of the speed kept. Davy keeps control throughout.
+  function clip(side,reducedMotion){
+    motion.speed*=clipKeep;
+    if(tumble||impact&&!impact.glance)return;
+    clearImpact();
+    impact={age:0,side,glance:true,hood:false,target:null,vehicle:motion.scooting?scooter.group:bicycle.group,
+      reducedMotion,duration:reducedMotion?.3:.5,light:!(motion.riding||motion.scooting)};
+  }
   // A passing rider knocks Davy off his feet in the direction they were going.
   function knockdown(player,dx,dz,speed,reducedMotion,probe){
     motion.speed=0;
@@ -237,6 +248,16 @@ export function createTraveler(T, scene, campus, groundContactY) {
     if(t>=1){clearImpact();return;}
     const {side,hood,target,reducedMotion}=impact;
     const beat=Math.sin(Math.PI*t),spread=Math.min(1,beat*1.8);
+    if(impact.glance){
+      // The arm on the contact side flies up and the body twists away.
+      person.flail((reducedMotion?.2:.55)*beat,side,t);
+      if(reducedMotion)return;
+      const wobble=Math.sin(2*Math.PI*t)*(1-t);
+      person.group.rotation.set(-.08*beat,-side*.35*beat,side*.22*wobble);
+      person.group.position.x=-side*.08*beat;
+      if(!impact.light)impact.vehicle.rotation.z=-side*.2*wobble;
+      return;
+    }
     person.flail(reducedMotion?.22*beat:spread*(impact.light?.7:1),side,t);
     if(reducedMotion)return;
     const tumbleAmount=hood?Math.min(1,beat*1.5):beat*(impact.light?.6:1);
@@ -419,5 +440,5 @@ export function createTraveler(T, scene, campus, groundContactY) {
       trails.update(flight,dt);
     } else trails.clear();
   }
-  return {motion, reset, stop, walk, boost, stumble, knockdown, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
+  return {motion, reset, stop, walk, boost, stumble, clip, knockdown, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
 }

@@ -4,7 +4,7 @@
 // poster palette. Reduced motion skips the freeze, the shake and the debris.
 const shell='#1d3533',cream='#fbefd6',orange='#f6a047',deep='#d9692a';
 const words={person:['OOF!','WHAM!','BONK!'],rider:['CRASH!','WIPEOUT!','YIKES!'],car:['BONK!','CLANG!','CRUNCH!'],
-  flight:['WHOOSH!','STRIKE!','SWOOSH!'],bump:['OOPS!','HEY!'],davy:['OUCH!','YARD SALE!']};
+  flight:['WHOOSH!','STRIKE!','SWOOSH!'],clip:['WHAP!','SWIPE!','ZING!','THWIP!'],bump:['OOPS!','HEY!'],davy:['OUCH!','YARD SALE!']};
 
 function canvasTexture(T,size,draw){
   const canvas=document.createElement('canvas');
@@ -108,7 +108,7 @@ export function createCrashFx(T,scene,camera,{floor}={}){
   const rand=(a,b)=>a+Math.random()*(b-a);
   const pick=list=>list[Math.floor(Math.random()*list.length)];
 
-  function impact(point,{strength=.5,kind='person',dx=0,dz=0,reducedMotion=false,word,carry,sparks=false}={}){
+  function impact(point,{strength=.5,kind='person',dx=0,dz=0,reducedMotion=false,word,carry,sparks=false,glance=false}={}){
     reduced=reducedMotion;
     strength=Math.max(.15,Math.min(1,strength));
     // The word floats above and beside the contact so the bodies stay in view.
@@ -122,8 +122,9 @@ export function createCrashFx(T,scene,camera,{floor}={}){
     // The shock ring sits on the contact itself.
     const ring=sprite(ringTexture);ring.position.set(point.x,point.y+1.0,point.z);
     emit(ring,{life:.28,size:.3,grow:1.6+2.2*strength,fade:1,expand:true});
-    freeze=Math.max(freeze,.035+.085*strength);
-    trauma=Math.min(1,trauma+.35+.55*strength);
+    // A clip barely checks the rider: a flicker of hit-stop and a light jolt.
+    freeze=Math.max(freeze,glance?.025:.035+.085*strength);
+    trauma=Math.min(1,trauma+(glance?.16+.2*strength:.35+.55*strength));
     const ground=point.y+.05;
     for(let i=0,n=4+Math.round(6*strength);i<n;i++){
       const a=rand(0,Math.PI*2),v=rand(.6,1.8)*(.6+strength);
