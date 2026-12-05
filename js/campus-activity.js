@@ -96,40 +96,61 @@ function quarryActivities() {
 
 export function activityRoutes(paths, quarry) {
   const quarryNames=['Resident by the clubhouse','Walker beside the recreation courtyard'];
-  const neighborhood = paths.map((path,i)=>route(path.name||(quarry&&quarryNames[i])||'Campus student',[path.from,path.to],{
-    carry:path.carry,waits:path.name?{1:2+i%5}:undefined,
-    mappedSidewalk:true,speed:1.12+(i%4)*.08,offset:(.37*i+.34)%1*length(path.from,path.to)/(1.12+(i%4)*.08),
-    gesture:i%3===1?'bag':null}));
+  const neighborhood = paths.map((path,i)=>{
+    // Friends share one timetable and walk on either side of the line.
+    const k=path.pairOf??i,speed=1.12+(k%4)*.08,friends=!!path.side;
+    return route(path.name||(quarry&&quarryNames[i])||'Campus student',friends?offset([path.from,path.to],path.side):[path.from,path.to],{
+      carry:path.carry,waits:path.name?{1:2+k%5}:undefined,talking:friends,crowd:path.crowd,
+      mappedSidewalk:true,speed,offset:(.37*k+.34)%1*length(path.from,path.to)/speed,
+      gesture:friends?'talk':i%3===1?'bag':null});
+  });
   return neighborhood.concat(quarry?quarryActivities():campusActivities());
 }
 
 // A route has a timed outward trip, a rest at the destination, and (for
 // pedestrians) a walk home. Two people can keep the same appointment even
 // when their paths split or one pauses to let a bike through.
-export function prepareActivity(route, floorHeight, groundContactY) {
+export function prepareActivity(route, floorHeight, groundContactY, {defer=false}={}) {
   const legs=[], {points,speed}=route;
-  let elapsed=0,previousY;
+  let elapsed=0;
   for(let i=0;i<points.length;i++) {
     const a=points[i], b=points[i+1], last=legs.at(-1);
     const hold=route.waits?.[i]??0;
     if(hold) {
-      const y=last?.heights.at(-1)??route.floor??floorHeight(...a);
-      legs.push({a,b:a,distance:0,start:elapsed,end:elapsed+hold,angle:last?.angle??0,heights:[y]});
+      legs.push({a,b:a,distance:0,start:elapsed,end:elapsed+hold,angle:last?.angle??0,heights:[]});
       elapsed+=hold;
     }
     if(!b) break;
     const d=length(a,b); if(d<.001)continue;
-    const leg={a,b,distance:d,start:elapsed,end:elapsed+d/speed,angle:Math.atan2(b[0]-a[0],b[1]-a[1]),heights:[]};
-    const count=Math.max(1,Math.ceil(d/(route.mappedSidewalk ? .85 : 1.0)));
-    for(let j=0;j<=count;j++) {
-      const t=j/count,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
-      const y=route.floor??floorHeight(x,z,previousY);
-      previousY=route.mappedSidewalk?groundContactY(x,z,y):y;
-      leg.heights.push(previousY);
-    }
-    elapsed=leg.end;legs.push(leg);
+    legs.push({a,b,distance:d,start:elapsed,end:elapsed+d/speed,angle:Math.atan2(b[0]-a[0],b[1]-a[1]),heights:[]});
+    elapsed=legs.at(-1).end;
   }
-  return {...route,legs,duration:elapsed,half:Math.max(elapsed+(route.mappedSidewalk?0:1.4),route.halfPeriod||0)};
+  const prepared={...route,legs,duration:elapsed,half:Math.max(elapsed+(route.mappedSidewalk?0:1.4),route.halfPeriod||0),ready:false};
+  // Ground heights are the costly part. A deferred route fills them later,
+  // when the walker first comes near enough to be seen.
+  prepared.fillHeights=()=>{
+    if(prepared.ready)return;
+    let previousY;
+    for(const leg of legs){
+      const {a,b,distance}=leg;
+      if(!distance){
+        const last=legs[legs.indexOf(leg)-1];
+        leg.heights=[last?.heights.at(-1)??route.floor??floorHeight(...a)];
+        continue;
+      }
+      const count=Math.max(1,Math.ceil(distance/(route.mappedSidewalk ? .85 : 1.0)));
+      leg.heights=[];
+      for(let j=0;j<=count;j++) {
+        const t=j/count,x=a[0]+(b[0]-a[0])*t,z=a[1]+(b[1]-a[1])*t;
+        const y=route.floor??floorHeight(x,z,previousY);
+        previousY=route.mappedSidewalk?groundContactY(x,z,y):y;
+        leg.heights.push(previousY);
+      }
+    }
+    prepared.ready=true;
+  };
+  if(!defer)prepared.fillHeights();
+  return prepared;
 }
 
 export function sampleActivity(route,time,out) {

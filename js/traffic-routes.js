@@ -17,6 +17,47 @@ const circuits={
   ]
 };
 const waysById=new Map(campusWays.map(w=>[w.id,w]));
+// Two-way streets with no loop of their own. Cars drive to the end, turn
+// round and come back on the other side of the road.
+export const sideStreets=[
+  'Neyland Drive','Cumberland Avenue','Clinch Avenue','Melrose Avenue','Lake Avenue','20th Street',
+  'South 17th Street','Todd Helton Drive','Fraternity Park Drive Southwest','Joe Johnson Drive',
+  'University Commons Way','Middle Drive','Laurel Avenue','White Avenue','Caledonia Avenue',
+  'Phillip Fulmer Way','Peyton Manning Pass','Chamique Holdsclaw Drive','James Agee Street',
+];
+const near=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<1;
+const wayLength=w=>w.points.reduce((sum,p,i)=>i?sum+Math.hypot(p[0]-w.points[i-1][0],p[1]-w.points[i-1][1]):0,0);
+// The longest run of connected two-way carriageway under one street name.
+export function streetRuns(name,used,rendered){
+  const pool=campusWays.filter(w=>w.name===name&&w.type!=='service'&&w.tags?.oneway!=='yes'&&!w.bridge&&
+    !(w.layer>0)&&w.tags?.tunnel!=='yes'&&!used.has(w.id)&&(!rendered||rendered.has(w.id))&&w.points.length>1);
+  let best=[],bestLength=0;
+  const left=new Set(pool);
+  while(left.size){
+    const seed=[...left].sort((a,b)=>wayLength(b)-wayLength(a))[0];left.delete(seed);
+    const chain=[[seed,0,seed.points.length-1]];
+    for(const atEnd of [true,false]){
+      for(let grown=true;grown;){
+        grown=false;
+        const [way,first,last]=atEnd?chain.at(-1):chain[0];
+        const tip=way.points[atEnd?last:first];
+        for(const next of left){
+          const a=next.points[0],b=next.points.at(-1),end=next.points.length-1;
+          let run=null;
+          if(atEnd)run=near(a,tip)?[next,0,end]:near(b,tip)?[next,end,0]:null;
+          else run=near(b,tip)?[next,0,end]:near(a,tip)?[next,end,0]:null;
+          if(!run)continue;
+          left.delete(next);atEnd?chain.push(run):chain.unshift(run);grown=true;break;
+        }
+      }
+    }
+    const length=chain.reduce((sum,[w])=>sum+wayLength(w),0);
+    if(length>bestLength){best=chain;bestLength=length;}
+  }
+  if(bestLength<180)return null;
+  const forward=best.map(([w,first,last])=>[+w.id.slice(1),first,last]);
+  return {length:bestLength,runs:[...forward,...forward.slice().reverse().map(([id,first,last])=>[id,last,first])]};
+}
 const mod=(n,m)=>(n%m+m)%m;
 export function routePose(route,station){
   const at=along(route,mod(station,route.length));
@@ -30,9 +71,16 @@ export function nearestStation(route,x,z){
   }
   return best;
 }
-export function trafficRoutes(){
-  const result={};
-  for(const [name,runs] of Object.entries(circuits)){
+export function trafficRoutes({rendered}={}){
+  const result={},all={...circuits};
+  const used=new Set(Object.values(circuits).flat().map(run=>'w'+(Array.isArray(run)?run[0]:run)));
+  for(const street of sideStreets){
+    const found=streetRuns(street,used,rendered);
+    if(!found)continue;
+    for(const [id] of found.runs)used.add('w'+id);
+    all[street]=found.runs;
+  }
+  for(const [name,runs] of Object.entries(all)){
     const coords=[];
     for(const run of runs){
       const [id,first=0,last]=Array.isArray(run)?run:[run];
@@ -61,6 +109,7 @@ export function trafficRoutes(){
     }
     corners.push(corners[0]);
     const route=makePath({name,points:corners});
+    route.street=!circuits[name];
     route.crossings=[];
     for(const w of campusWays){
       if(w.tags?.footway!=='crossing'||w.bridge)continue;

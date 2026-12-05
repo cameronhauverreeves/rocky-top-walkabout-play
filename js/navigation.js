@@ -149,7 +149,13 @@ export function walkerRoutes(destinations, canStand) {
     return distance>=9 && distance<=85 && !nearArrival(a,b,distance);
   });
   const occupied=new Set();
-  return [...destinations,...districts].map(({viewX,viewZ,activity,carry})=>{
+  const clearLine=(a,b,side=0)=>{
+    const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz),count=Math.ceil(length/.32);
+    const ox=-dz/length*side,oz=dx/length*side;
+    for(let k=0;k<=count;k++)if(!canStand(a[0]+dx*k/count+ox,a[1]+dz*k/count+oz))return false;
+    return true;
+  };
+  const placed=[...destinations,...districts].map(({viewX,viewZ,activity,carry})=>{
     const candidates=sidewalks.map(({a,b})=>({
       a,b,distance:((a[0]+b[0])*.5-viewX)**2+((a[1]+b[1])*.5-viewZ)**2,
     })).sort((a,b)=>a.distance-b.distance);
@@ -157,13 +163,46 @@ export function walkerRoutes(destinations, canStand) {
     // tree well between the way's two mapped endpoints.
     for(const {a,b} of candidates){
       if(occupied.has(a))continue;
-      const dx=b[0]-a[0],dz=b[1]-a[1],count=Math.ceil(Math.hypot(dx,dz)/.32);
-      let clear=true;
-      for(let k=0;k<=count;k++){
-        if(!canStand(a[0]+dx*k/count,a[1]+dz*k/count)){clear=false;break;}
-      }
-      if(clear){occupied.add(a);return {from:a,to:b,name:activity,carry};}
+      if(clearLine(a,b)){occupied.add(a);return {from:a,to:b,name:activity,carry};}
     }
     return null;
   }).filter(Boolean);
+  return placed.concat(crowdRoutes(sidewalks,occupied,clearLine,placed.length));
+}
+
+// Everyday foot traffic spread over the whole campus: one walker in each
+// busy block of sidewalk, and every third one walking and talking with a friend.
+const crowdErrands=[
+  ['Walking to class'],['Heading to the library'],['Coffee run'],['Back to the dorm'],
+  ['Late for a lecture'],['On the way to lunch'],['Cutting across campus'],['Heading to office hours'],
+  ['Carrying a studio portfolio','portfolio'],['Walking to practice'],['Off to the lab','plans'],['Meeting a friend'],
+];
+export const crowdCell=72;
+export function crowdRoutes(sidewalks,occupied,clearLine,first=0){
+  const cells=new Map();
+  for(const segment of sidewalks){
+    if(occupied.has(segment.a))continue;
+    const x=(segment.a[0]+segment.b[0])/2,z=(segment.a[1]+segment.b[1])/2;
+    const key=Math.floor(x/crowdCell)+','+Math.floor(z/crowdCell);
+    if(!cells.has(key))cells.set(key,[]);
+    cells.get(key).push(segment);
+  }
+  const routes=[];
+  // Busy blocks first: a cell with several sidewalks is part of the core campus.
+  const blocks=[...cells.entries()].filter(([,list])=>list.length>=3).sort(([a],[b])=>a<b?-1:a>b?1:0);
+  for(const [n,[,list]] of blocks.entries()){
+    // Prefer a longer walk near the middle of the list for a stable choice.
+    const ordered=[...list].sort((p,q)=>Math.hypot(q.b[0]-q.a[0],q.b[1]-q.a[1])-Math.hypot(p.b[0]-p.a[0],p.b[1]-p.a[1]));
+    const segment=ordered.find(({a,b})=>!occupied.has(a)&&clearLine(a,b));
+    if(!segment)continue;
+    occupied.add(segment.a);
+    const [name,carry]=crowdErrands[n%crowdErrands.length];
+    const index=first+routes.length;
+    const pair=n%3===0&&clearLine(segment.a,segment.b,.42)&&clearLine(segment.a,segment.b,-.42);
+    if(pair){
+      routes.push({from:segment.a,to:segment.b,name:'Friends walking together',side:-.42,pairOf:index,crowd:true});
+      routes.push({from:segment.a,to:segment.b,name:'Friends walking together',side:.42,pairOf:index,crowd:true});
+    }else routes.push({from:segment.a,to:segment.b,name,carry,crowd:true});
+  }
+  return routes;
 }

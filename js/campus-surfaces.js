@@ -49,7 +49,12 @@ export function makePath(way) {
   return {...way,points,segments,length};
 }
 export function along(path,d) {
-  const s = path.segments.find(v => v.start+v.length >= d) || path.segments.at(-1);
+  // Binary search: segments are in order along the path and long traffic
+  // loops are queried for every car on every frame.
+  const list=path.segments;
+  let lo=0,hi=list.length-1;
+  while(lo<hi){const mid=(lo+hi)>>1;if(list[mid].start+list[mid].length>=d)hi=mid;else lo=mid+1;}
+  const s = list[lo];
   const t = Math.max(0, Math.min(s.length,d-s.start));
   return {x:s.ax+s.ux*t,z:s.az+s.uz*t,nx:-s.uz,nz:s.ux};
 }

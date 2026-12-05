@@ -3,6 +3,7 @@ import {trafficModel} from './traffic-models.js';
 import {createBusStop} from './campus-bus-stop.js';
 import {vehicleParts} from './vehicle-parts.js';
 import {groundHeight} from './elevation.js';
+import {campusStreetIds} from './campus-street-survey.js';
 
 const vehicles=[
   ['union','bus',0,7.4,'#df7937'],
@@ -13,15 +14,33 @@ const vehicles=[
   ['cumberland','car',.05,9.1,'#d3aa75'],['cumberland','car',.27,8.8,'#527779'],
   ['cumberland','car',.52,9.6,'#a75d42'],['cumberland','car',.74,9.4,'#4a5970'],['cumberland','car',.87,9,'#d8ceac']
 ];
+const tints=['#397477','#c5b295','#c16e46','#344f64','#8eaa9e','#588488','#d1c4aa','#925742','#d3aa75','#527779','#a75d42','#4a5970','#d8ceac','#6f7f5a','#b9875a'];
+// Fill the loops in between the authored cars, then put a car about every
+// 140 m on each side street. Spacing and speeds are fixed, not random, so the
+// streets look the same on every visit.
+export const streetSpacing=140;
+export function trafficPlan(routes){
+  const plan=vehicles.slice();
+  for(const circuit of ['union','athletics','cumberland']){
+    const cars=vehicles.filter(([c,kind])=>c===circuit&&kind==='car');
+    cars.forEach(([,,phase,cruise],i)=>plan.push([circuit,'car',(phase+.5/cars.length)%1,cruise-.3+.15*(i%3),tints[(plan.length*7)%tints.length]]));
+  }
+  for(const [name,route] of Object.entries(routes)){
+    if(!route.street)continue;
+    const count=Math.max(1,Math.round(route.length/streetSpacing));
+    for(let i=0;i<count;i++)plan.push([name,'car',(i+.37*(name.length%3))/count%1,6.4+.6*((i+name.length)%4),tints[(plan.length*7)%tints.length]]);
+  }
+  return plan;
+}
 const ahead=(to,from,route)=>(to-from+route.length)%route.length;
 const nearest=(from,route,list)=>list.reduce((min,s)=>Math.min(min,ahead(s,from,route)),Infinity);
 export function createCampusTraffic(T,scene,floor,canStand){
-  const routes=trafficRoutes(),kit=vehicleParts(T),actors=[],visibleTargets=[];
+  const routes=trafficRoutes({rendered:new Set(campusStreetIds)}),kit=vehicleParts(T),actors=[],visibleTargets=[];
   const stopPose=routePose(routes.union,routes.union.stop);
   const stop=createBusStop(T,scene,kit,stopPose,floor,canStand);
   const root=new T.Group();root.name='Campus street traffic';scene.add(root);
   let now=0,visit=-1,arrivedAt=Infinity;
-  for(const [circuit,kind,phase,cruise,tint] of vehicles){
+  for(const [circuit,kind,phase,cruise,tint] of trafficPlan(routes)){
     const route=routes[circuit],model=trafficModel(T,kit,kind,tint);
     model.model.name=kind==='bus'?'Volunteer campus shuttle':kind==='cart'?'Facilities cart with extension ladder':'Campus sedan';
     root.add(model.model);

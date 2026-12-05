@@ -3,6 +3,10 @@ import {createCampusWalkerFactory,attachReaction} from './campus-person.js';
 import {createNeighborhoodScenes} from './neighborhood-scenes.js';
 export {createCampusWalkerFactory} from './campus-person.js';
 
+// Crowd sidewalks are measured on approach: within this many metres beyond
+// the 160 m view range, with at most this many milliseconds spent per frame.
+export const fillReach=60,fillBudget=2.5;
+
 // Parts turning about the same joint share a mesh and its vertex-colour ink.
 export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, {quarry=false,canStand}={}) {
   const makePerson=createCampusWalkerFactory(T);
@@ -11,19 +15,28 @@ export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, 
     const rig=makePerson(path,i);
     const {figure}=rig;
     scene.add(figure);
-    const route=prepareActivity(path,floorHeight,groundContactY);
+    // The campus-wide crowd measures its sidewalks only when someone gets close.
+    const route=prepareActivity(path,floorHeight,groundContactY,{defer:!!path.crowd});
     return {...rig,route,reaction:attachReaction(rig,i,floorHeight,canStand),pose:{},baseYaw:0,strideOffset:(i*.91)%6.28};
   });
 
   const nearbyTargets=[];
   const localScenes=createNeighborhoodScenes(T,scene,makePerson,floorHeight,quarry,canStand);
   let lastTime=0;
+  const waiting=[];
   function update(time,viewer){
     const delta=time-lastTime;
     lastTime=time;
     nearbyTargets.length=0;
+    waiting.length=0;
     for(const walker of walkers){
       const {route,figure,limbs,cycle,pose,strideOffset,reaction,drink}=walker;
+      const distance=viewer?(route.points[0][0]-viewer.x)**2+(route.points[0][1]-viewer.z)**2:0;
+      if(!route.ready){
+        figure.visible=false;
+        if(distance<(160+fillReach)**2)waiting.push([distance,route]);
+        continue;
+      }
       sampleActivity(route,reaction.activityTime(time),pose);
       const distant=viewer && (pose.x-viewer.x)**2+(pose.z-viewer.z)**2>160**2;
       const wasVisible=figure.visible;
@@ -56,7 +69,14 @@ export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, 
       }
     }
     localScenes(time,viewer,nearbyTargets);
+    // Measure the nearest waiting sidewalks first, a few milliseconds a frame.
+    if(waiting.length){
+      waiting.sort((a,b)=>a[0]-b[0]);
+      const until=performance.now()+fillBudget;
+      for(const [,route] of waiting){route.fillHeights();if(performance.now()>until)break;}
+    }
   }
+  update.pending=()=>walkers.filter(w=>!w.route.ready).length;
   update.targets=()=>nearbyTargets;
   // Return only local speakers, with one source per conversation. The engine
   // pans these from the avatar's position and handles their falloff.
