@@ -2,7 +2,7 @@
 // with thanks him and sets up the next one, in a text box at the bottom of
 // the screen. Lines are [speaker, text]; a null speaker is narration.
 
-export const storyOrder = ['game-ball', 'lost-notebook', 'birdie-duty', 'hot-coffee', 'smokeys-sprint'];
+export const storyOrder = ['game-ball', 'lost-notebook', 'birdie-duty', 'hot-coffee', 'strip-chase'];
 
 // A new player begins outside the Publix at University Commons and has to
 // make their own way to Robinson Hall for the first errand.
@@ -48,6 +48,10 @@ const thanks = {
     ['PROFESSOR', 'Is that… still steaming? Davy, you magnificent frontiersman.'],
     ['PROFESSOR', 'I’ve been grading midterms since six. This coffee may have just saved a dozen grades.'],
   ],
+  'strip-chase': [
+    ['PROFESSOR', 'My midterms! Every single one, and only slightly scuffed!'],
+    ['PROFESSOR', 'Was that the kid from my nine a.m.? Don’t answer. I’ll find out when I grade his exam.'],
+  ],
   'smokeys-sprint': [
     phone('PROFESSOR'),
     ['PROFESSOR', '{time}! I watched the whole race from my office window. Extra credit, Davy.'],
@@ -74,6 +78,16 @@ const setup = {
     [null, 'The GEAR VOLUNTEER is outside HPER on Andy Holt with a fresh tube. The captain is inside, about to forfeit!'],
     [null, 'Hurry! Badminton waits for no one!'],
   ],
+  // The professor tells it first-hand; anyone else passes the news along.
+  'strip-chase': speaker => speaker === 'PROFESSOR' ? [
+    [null, '…Wait. WAIT. Where is my briefcase? Every graded midterm is in that briefcase!'],
+    [null, 'I set it on the bench for ONE second and a prankster on a scooter grabbed it. He’s riding laps up and down THE STRIP on Cumberland Avenue!'],
+    [null, 'You’ll never catch him in those boots. Grab a scooter, pull up alongside him and snatch it back. I’ll be waiting by Walgreens!'],
+  ] : [
+    [null, 'Oh! Did you hear? Some prankster on a scooter swiped the PROFESSOR’s briefcase of graded midterms.'],
+    [null, 'He’s riding laps up and down THE STRIP on Cumberland Avenue. Grab a scooter, pull up alongside him and snatch it back!'],
+    [null, 'She’s waiting by Walgreens. Probably composing a very strongly worded email.'],
+  ],
   'smokeys-sprint': [
     [null, 'Now, if you want to find out how fast you really are, they’re racing SMOKEY’S SPRINT on the ANDY HOLT CYCLEWAY.'],
     [null, 'Grab a scooter or a bike, cross the start line, hit all four boost strips and beat the clock!'],
@@ -81,10 +95,27 @@ const setup = {
 };
 
 const finale = [
-  [null, 'Word gets around fast on Rocky Top. The game ball, the notebook, the birdies, the coffee, the sprint…'],
-  [null, 'Campus is yours, Davy. Keep exploring, and open CHALLENGES whenever you want to beat your best.'],
+  [null, 'Word gets around fast on Rocky Top. The game ball, the notebook, the birdies, the coffee, the great Strip chase…'],
+  [null, 'Campus is yours, Davy. And if you ever want a real test of speed, open CHALLENGES and race SMOKEY’S SPRINT.'],
 ];
-const flightLine = [null, 'Davy unlocked FLIGHT! Press F to take off over campus.'];
+// Whoever is talking breaks the news, then the game makes it official.
+const flightLines = speaker => [
+  ...(speaker ? [[speaker, 'Oh, and before I forget: word from the top is you’ve earned your WINGS, Davy. Don’t ask me how that works. The physics department signed off.']] : []),
+  [null, 'Davy unlocked FLIGHT! Press F to take off over campus.'],
+];
+
+// Lines for the middle of an errand: catching the prankster on The Strip.
+const caught = {
+  'strip-chase': [
+    ['PRANKSTER', 'Whoa, whoa, WHOA! Okay! You got me, coonskin!'],
+    ['PRANKSTER', 'I thought it was a pizza box. Who carries MIDTERMS around on game day?'],
+    ['PRANKSTER', 'Tell the professor I’m sorry. And maybe… leave my name out of it. I’m in her nine a.m.'],
+    [null, 'Davy got the BRIEFCASE back! Now get it to the professor.'],
+  ],
+};
+export function storyStep(event) {
+  return event.type === 'step' && event.step === 0 ? caught[event.id] ?? null : null;
+}
 
 export function storyTime(seconds) {
   const minutes = Math.floor(seconds / 60), rest = seconds - minutes * 60;
@@ -105,9 +136,10 @@ export function storyAfter(event, record) {
   const lines = said.map(([name, text]) => [name, text.replace('{time}', storyTime(event.elapsed ?? 0))]);
   if (event.personalBest && event.id === 'smokeys-sprint' && record(event.id)?.finishes > 1)
     lines.push([speaker, 'That’s a new personal best!']);
-  if (event.earnedFlight) lines.push(flightLine);
+  if (event.earnedFlight) lines.push(...flightLines(speaker));
   const next = nextStoryChallenge(record);
-  if (next) lines.push(...voice(setup[next]));
+  const setUp = typeof setup[next] === 'function' ? setup[next](speaker) : setup[next];
+  if (next) lines.push(...voice(setUp));
   // The whole finale plays once; after that, a replay just signs off.
   else lines.push(...voice(record(event.id)?.finishes === 1 ? finale : finale.slice(1)));
   return { lines, next, speaker };

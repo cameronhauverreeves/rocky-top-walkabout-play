@@ -2,6 +2,7 @@
 // Each item is one mesh that can move from a countertop to Davy to a recipient.
 import { vehicleParts } from './vehicle-parts.js';
 import { createCampusWalkerFactory } from './campus-person.js';
+import { createScooter, scooterDeckY } from './e-scooter.js';
 
 export function errandModels(T, parent) {
   const kit = vehicleParts(T);
@@ -65,6 +66,17 @@ export function errandModels(T, parent) {
   cup.append(lid,[0,.161,0],[1,1,1],'#efe6d2');lid.dispose();
   cup.box([.022,.174,0],[.018,.006,.010],green);
 
+  // A scuffed leather briefcase, fat with graded midterms.
+  const briefcase=kit.assembly(parent,'Professor’s briefcase of midterms');
+  briefcase.box([0,0,0],[.40,.29,.10],'#6e4630');
+  briefcase.box([0,.148,0],[.405,.012,.104],'#563522');
+  briefcase.box([0,.06,.053],[.30,.07,.008],'#7d5238');
+  for(const x of [-.11,.11])briefcase.box([x,.12,.054],[.035,.025,.01],'#d8b36a');
+  briefcase.rod([-.07,.155,0],[-.05,.205,0],.010,'#3d2618');
+  briefcase.rod([-.05,.205,0],[.05,.205,0],.010,'#3d2618');
+  briefcase.rod([.05,.205,0],[.07,.155,0],.010,'#3d2618');
+  briefcase.box([.17,.15,.03],[.05,.03,.002],cream);
+
   const makePerson=createCampusWalkerFactory(T);
   const people={};
   function host(name,role,index){
@@ -112,7 +124,12 @@ export function errandModels(T, parent) {
   const tweed=kit.assembly(professor.torso,'Tweed lapels and bow tie');
   for(const side of [-1,1])tweed.rod([side*.05,1.44,.11],[side*.10,1.18,.12],.016,'#6b5a44');
   tweed.box([0,1.43,.125],[.07,.03,.012],orange);tweed.finish();
-  const items={football:ball.finish(),notebook:book.finish(),shuttles:tube.finish(),coffee:cup.finish()};
+  // The prankster rides his own scooter; it moves and lingers with him.
+  const prankster=host('Prankster','student',7);
+  const ride=createScooter(T);
+  ride.group.visible=true;ride.group.rotation.y=Math.PI;ride.group.position.y=-scooterDeckY;
+  prankster.figure.add(ride.group);prankster.scooterDeckY=scooterDeckY;
+  const items={football:ball.finish(),notebook:book.finish(),shuttles:tube.finish(),coffee:cup.finish(),briefcase:briefcase.finish()};
   for(const item of Object.values(items))item.visible=false;
   kit.dispose();
   return {people,items};

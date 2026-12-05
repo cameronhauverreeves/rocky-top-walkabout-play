@@ -63,6 +63,17 @@ export const challenges = [
 ];
 
 const byId = new Map(challenges.map(challenge => [challenge.id, challenge]));
+
+// A moving stop rides back and forth along its line. `travel` is the total
+// distance ridden; the stop's x, z and heading are updated in place so the
+// marker, map and arrow all follow it.
+export function chasePose(chase, travel) {
+  chase.path ??= makePath({ points: chase.route });
+  const length = chase.path.length, lap = ((travel % (2 * length)) + 2 * length) % (2 * length);
+  const back = lap > length, at = along(chase.path, back ? 2 * length - lap : lap);
+  const heading = Math.atan2(at.nz, -at.nx) + (back ? Math.PI : 0);
+  return { x: at.x, z: at.z, heading };
+}
 export const flightChallengeGoal = 3;
 const saveKey = 'rocky-top-walkabout:challenges:v1';
 const rideMode = mode => mode === 'bike' || mode === 'scooter';
@@ -113,7 +124,8 @@ export function createChallenges(storage) {
     if (!byId.has(id)) return false;
     previous = null;
     if (!resume) delete state.checkpoints[id];
-    state.active = { id, step: checkpoint(id), elapsed: 0 };
+    state.active = { id, step: checkpoint(id), elapsed: 0, travel: 0 };
+    for (const step of byId.get(id).steps) if (step.chase) Object.assign(step, chasePose(step.chase, 0));
     save();
     return true;
   }
@@ -160,6 +172,20 @@ export function createChallenges(storage) {
     const seconds = Number.isFinite(dt) ? Math.max(0, dt) : 0;
     // A carried coffee cools from the moment Davy takes it.
     if (challenge.cools && state.active.step > 0) state.active.elapsed += seconds;
+    if (step.chase) {
+      // He cruises until Davy is close, then bolts. If Davy blocks the way
+      // ahead he turns round, so the catch has to come from behind.
+      const gap = Math.hypot(x - step.x, z - step.z), close = gap < step.chase.alarm;
+      const ahead = (x - step.x) * Math.sin(step.heading) + (z - step.z) * Math.cos(step.heading) > 0;
+      if (close && ahead && gap > step.radius) {
+        const length = 2 * (step.chase.path ??= makePath({ points: step.chase.route })).length;
+        state.active.travel = length - (((state.active.travel ?? 0) % length) + length) % length;
+        Object.assign(step, chasePose(step.chase, state.active.travel));
+      }
+      state.active.travel = (state.active.travel ?? 0) + seconds * (close ? step.chase.flee : step.chase.speed);
+      Object.assign(step, chasePose(step.chase, state.active.travel));
+      return mode !== 'fly' && Math.hypot(x - step.x, z - step.z) <= step.radius ? advance() : null;
+    }
     if (step.inspect || step.interaction) return null;
     if (challenge.timed && previous && Math.hypot(x - previous.x, z - previous.z) > 3 + seconds * 38) {
       const reset = interrupt();

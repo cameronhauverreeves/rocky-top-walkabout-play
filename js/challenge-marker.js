@@ -123,7 +123,13 @@ export function createChallengeMarker(T, scene) {
     const dx=target.x-approach[0], dz=target.z-approach[1], length=Math.hypot(dx,dz)||1;
     const [x,z]=target.actorAt ?? [target.x+dx/length,target.z+dz/length];
     host={figure, arms, existing, x, z, originalYaw:figure.rotation.y, originalArms:arms.map(arm=>arm.rotation.clone())};
-    if(!existing){
+    if(!existing&&target.marker==='chase'){
+      // Riding: stood on his deck at the moving stop; the root turns to his heading.
+      host.x=target.x;host.z=target.z;
+      figure.visible=true;
+      figure.position.set(0,base.scooterDeckY??0,0);
+      figure.rotation.set(0,0,0);
+    }else if(!existing){
       figure.visible=true;
       figure.position.set(x-target.x,target.actorY === undefined ? 0 : target.actorY-root.position.y,z-target.z);
       figure.rotation.set(0,Math.atan2(approach[0]-x,approach[1]-z),0);
@@ -154,18 +160,23 @@ export function createChallengeMarker(T, scene) {
     item.quaternion.copy(finalTurn);
   }
 
-  function select(target) {
-    // The giver of a pickup stays put; Davy now carries what they handed over.
-    if(current?.marker==='pickup'&&target?.marker==='handoff'&&host&&!host.existing&&
+  // The giver of a pickup (or a caught prankster) stays put; Davy now carries
+  // what they handed over. Leave them before the marker moves on.
+  function leaveGiver(target) {
+    if((current?.marker==='pickup'||current?.marker==='chase')&&target?.marker==='handoff'&&host&&!host.existing&&
       models.people[target.person]?.figure!==host.figure)linger();
+  }
+  function select(target) {
+    leaveGiver(target);
     clearStop();current=target;
     if(!target)return;
     const kind=target.marker;
-    root.rotation.y=kind==='race' ? target.heading || 0 : 0;
+    root.rotation.y=kind==='race'||kind==='chase' ? target.heading || 0 : 0;
     race.visible=kind==='race';marker.visible=!race.visible;
     camera.visible=kind==='postcard';
     halo.visible=true;
-    pointer.visible=kind==='pickup'||kind==='handoff';
+    pointer.visible=kind==='pickup'||kind==='handoff'||kind==='chase';
+    if(kind==='chase')halo.visible=false;
     for(const entry of [...lingering])if(entry.item&&entry.item===models.items[target.item])release(entry);
     item=models.items[target.item];
     if(!item)return;
@@ -173,7 +184,7 @@ export function createChallengeMarker(T, scene) {
     setHost(target);
     const turn=target.item==='notebook' ? [1.3,.12,.14] : target.item==='football' ? [.15,.25,.44] : [.1,0,-.22];
     finalTurn.setFromEuler(new T.Euler(...turn));
-    if(kind==='pickup'){
+    if(kind==='pickup'||kind==='chase'){
       if(host && !target.propAnchor){
         host.arms[0].rotation.set(-1.05,0,.28);
         propInHand();
@@ -190,8 +201,10 @@ export function createChallengeMarker(T, scene) {
   }
 
   function update(target, surfaceY, time = 0, reducedMotion = false) {
+    if(target!==current)leaveGiver(target);
     if(target&&Number.isFinite(surfaceY))root.position.set(target.x,surfaceY,target.z);
     if(target!==current)select(target);
+    if(target?.marker==='chase')root.rotation.y=target.heading||0;
     root.visible=Boolean(target)&&Number.isFinite(surfaceY);
     if(!root.visible)return;
     if(camera.visible){
@@ -202,7 +215,14 @@ export function createChallengeMarker(T, scene) {
       pointer.position.y=pointerHeight+(reducedMotion?0:.043*Math.sin(time*2.8));
       pointer.rotation.y=reducedMotion?0:time*.63;
     }
-    if(host&&!host.existing&&!handoff){
+    if(host&&!host.existing&&target.marker==='chase'){
+      // Briefcase in one hand, the other on the bar, one foot kicking now and then.
+      host.arms[0].rotation.set(-1.05,0,.28);
+      host.arms[1].rotation.set(-1.15,0,-.12);
+      const kick=reducedMotion?0:Math.max(0,Math.sin(time*4.2));
+      const legs=models.people[target.person]?.limbs;
+      if(legs){legs[0].leg.rotation.x=.45*kick;legs[1].leg.rotation.x=-.08;}
+    }else if(host&&!host.existing&&!handoff){
       const wave=reducedMotion?0:Math.max(0,Math.sin(time*1.8));
       host.arms[1].rotation.set(-.88-.22*wave,0,.60+.22*wave);
       host.arms[0].rotation.set(target.marker==='pickup'?-1.05:-.68,0,.28);

@@ -20,6 +20,9 @@ export const sharedRideSites = [
   // Two scooters by the Publix where a new story begins.
   site('publix','Publix at University Commons','scooter',-813.6,421.5,-1.15),
   site('publix-2','Publix at University Commons','scooter',-814.6,422.4,-1.15),
+  // A pair on The Strip, for anyone who arrives on foot to chase the prankster.
+  site('strip','The Strip by Walgreens','scooter',-363.49,-225.87,-1.11),
+  site('strip-2','The Strip by Walgreens','scooter',-367.06,-224.08,-1.11),
   site('geier','Geier Hall','bike',-552.83,178.22,-0.44),
   site('aquatic','Student Aquatic Center','scooter',-426.95,424.90,2.35),
   site('trecs','TRECS','bike',-390.20,478.32,3.87),

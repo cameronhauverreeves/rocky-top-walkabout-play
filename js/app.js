@@ -24,7 +24,7 @@ import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
 import {createCrashFx} from './crash-fx.js';
 import {challenges,createChallenges,flightChallengeGoal} from './campus-challenges.js';
-import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,nextStoryChallenge} from './campus-story.js';
+import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,storyStep,nextStoryChallenge} from './campus-story.js';
 import {createCampusWalkerFactory} from './campus-person.js';
 import {createStoryBox} from './story-box.js';
 import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
@@ -1304,7 +1304,7 @@ function drawChallengeMarker(now) {
   if (target !== markerTarget) {
     markerTarget = target;
     markerY = target && (target.y ?? campus.surfaceHeight(target.x, target.z));
-  }
+  } else if (target?.chase) markerY = campus.surfaceHeight(target.x, target.z, markerY);
   challengeMarker.update(target, markerY, now / 1000, reducedMotion.matches);
 }
 
@@ -1353,6 +1353,13 @@ function handleChallengeEvent(event, completedTarget) {
     tellStory(event);
   } else {
     announce(event.label);
+    // Caught mid-errand: the prankster has a word before Davy rides on.
+    const caught = storyStep(event);
+    if (caught) {
+      releaseControls();
+      traveler.motion.speed = 0;
+      story.open(caught,{reducedMotion:reducedMotion.matches,onClose:()=>canvas.focus({preventScroll:true})});
+    }
     drawChallengeMarker(performance.now());
     challengeBoard.track(player,travelMode());
   }
@@ -1407,8 +1414,9 @@ function updateChallenge(now) {
   // in another tab do not add seconds to the ride.
   const dt = lastChallengeTick === undefined ? 0 : (now - lastChallengeTick) / 1000;
   lastChallengeTick = now;
+  const chased = challengeGame.target;
   handleChallengeEvent(challengeGame.update({x:player.x,z:player.z,y:player.floorY,
-    mode:flying?'fly':riding?rideType:'walk',dt}));
+    mode:flying?'fly':riding?rideType:'walk',dt}), chased);
   if (!challengeRunning) return;
   drawChallengeMarker(now);
   if (now - lastMap > 80) challengeBoard.track(player,travelMode());

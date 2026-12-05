@@ -31,6 +31,13 @@ const courtside = hperPoint(-11.8, 24.3);
 // Seconds a coffee stays hot once Davy takes it: running the 500 m climb
 // barely makes it; a scooter has time to spare.
 export const coffeeHotSeconds = 90;
+// The Strip: the shop-side sidewalk of Cumberland Avenue, from Walgreens west
+// past The Half Barrel and D.P. Dough. The prankster rides it back and forth.
+export const stripLine = [[-357.14,-226.6],[-370.96,-219.66],[-403.03,-204.82],[-444.03,-185.85],
+  [-475.37,-171.34],[-476.64,-170.72],[-481.49,-168.33],[-484.13,-167.02],[-542.67,-139.36],
+  [-557.29,-132.46],[-578.2,-122.74],[-587.35,-118.49],[-591.54,-116.54],[-599.07,-113.04],[-667.4,-80.78]];
+// He cruises, then bolts when Davy gets close. A scooter is fast enough; boots are not.
+export const prankster = { speed: 5.5, flee: 9.5, alarm: 22, catchRadius: 2.4 };
 
 export const deliveryDefinitions = [
   {
@@ -89,5 +96,16 @@ export const deliveryDefinitions = [
         {at:hillWalk[37], text:'Climb The Hill to Ayres Hall. A scooter makes short work of the steps.'},
       ],
       route:hillWalk.slice(2)},
+  },
+  {
+    id:'strip-chase',title:'Strip Chase',timed:false,startMode:'scooter',
+    description:'A prankster on a scooter grabbed the professor’s briefcase of graded midterms. Run him down on The Strip, then hand it back.',
+    start:hillWalk.at(-1),lookAt:stripLine[0],item:'briefcase',
+    pickup:{label:'Catch the prankster riding The Strip',marker:'chase',cleared:'You got the briefcase back!',person:'Prankster',
+      radius:prankster.catchRadius,chase:{route:stripLine,...prankster},route:[stripLine[1],stripLine[0]]},
+    handoff:{label:'Return the midterms to the professor on The Strip',interaction:'Hand back the midterms',
+      cleared:'The professor has her midterms',person:'Professor',
+      directions:[{at:stripLine[8], text:'Head east along Cumberland Avenue. She is waiting by Walgreens.'}],
+      route:[...stripLine].reverse()},
   },
 ];

@@ -9,6 +9,7 @@ const photos = {
   'smokeys-sprint': './assets/challenge-smokeys-sprint.webp',
   'hilltop-postcards': './assets/challenge-hilltop-postcards.webp',
   'hot-coffee': './assets/challenge-hot-coffee.webp',
+  'strip-chase': './assets/challenge-strip-chase.webp',
 };
 
 function clock(seconds) {
@@ -16,12 +17,13 @@ function clock(seconds) {
   return Math.floor(tenths / 600) + ':' + String(Math.floor(tenths / 10) % 60).padStart(2, '0') + '.' + tenths % 10;
 }
 
-const cargoNames = { football:'Game ball', notebook:'Field notebook', shuttles:'Shuttlecocks', coffee:'Hot coffee' };
+const cargoNames = { football:'Game ball', notebook:'Field notebook', shuttles:'Shuttlecocks', coffee:'Hot coffee', briefcase:'Graded midterms' };
 const deliveryReplies = {
   'game-ball': '“That’s our game ball. We’re ready for kickoff!”',
   'lost-notebook': '“My field notes! I’d have had to wing this whole tour.”',
   'birdie-duty': '“Fresh birdies! We can play the deciding game.”',
   'hot-coffee': '“Coffee! Now I can finish grading.”',
+  'strip-chase': '“My midterms! Only slightly scuffed.”',
 };
 const postcardNames = {seal:'University Seal', pedbridge:'Pedestrian Bridge', ayres:'Ayres Hall'};
 const printKey = 'rocky-top-walkabout:postcard:';
@@ -174,7 +176,7 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     get('challenge-hud-count').textContent = (game.active.step + 1) + '/' + challenge.steps.length;
     get('challenge-next').textContent = target.label;
     const cargo = get('challenge-cargo');
-    cargo.hidden = !target.item || target.marker === 'pickup';
+    cargo.hidden = !target.item || target.marker === 'pickup' || target.marker === 'chase';
     if (!cargo.hidden) cargo.textContent = cargoNames[target.item];
 
     if (target !== currentTarget) {
@@ -219,7 +221,14 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     turn.hidden = !text || (!startLine && !landing && direct < target.radius + 1);
     if (!turn.hidden) turn.textContent = text;
     let aim = target, remaining = direct;
-    if (closest && direct > target.radius && route.length > .01) {
+    // Close to a moving target, point straight at him rather than along a path.
+    const onHisTail = target.chase && direct < 70;
+    if (onHisTail) {
+      turn.hidden = false;
+      turn.textContent = mode === 'bike' || mode === 'scooter'
+        ? 'He’s getting away! Pull up right alongside him.'
+        : 'You’ll never catch him on foot. Grab a scooter!';
+    } else if (closest && direct > target.radius && route.length > .01) {
       aim = along(route, closest.at + (closest.dist > 8 ? 0 : 4));
       remaining = closest.dist + route.length - closest.at;
     }
