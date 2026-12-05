@@ -38,7 +38,8 @@ export function controlsLesson(touch = false) {
     say('Then follow the ORANGE ARROWS on the ground, and head for the big glowing BEACON. That’s Robinson. Go!'),
   ] : [
     say('Now, you look like you haven’t been on campus since 1836, so here’s the quick version.'),
-    say('ARROW KEYS to walk: UP goes forward, LEFT and RIGHT turn. Hold SHIFT to run.'),
+    say('ARROW KEYS or W A S D to walk, whichever your fingers like. UP or W goes forward, LEFT and RIGHT or A and D turn.'),
+    say('Hold SHIFT for extra speed. That’s running, Davy. Not just walking with conviction.'),
     say('Those two SCOOTERS by the carts are free. Walk right up to one and press E to hop on.'),
     say('When you get to Robinson, press E again to hop off and walk in. Scooters stay outside buildings.'),
     say('Then follow the ORANGE ARROWS on the ground, and head for the big glowing BEACON. That’s Robinson. Go!'),
@@ -121,7 +122,7 @@ const flightLines = (speaker, touch) => [
   ...(speaker ? [[speaker, 'Oh, and before I forget: word from the top is you’ve earned your WINGS, Davy. Don’t ask me how that works. The physics department signed off.']] : []),
   [null, 'Davy unlocked FLIGHT!'],
   touch ? [null, 'Tap FLY to take off. Push the STICK to steer, hold CLIMB to go up, DIVE to come down, and tap LAND when you’re done.']
-    : [null, 'Press F to take off. Arrow keys steer, hold SPACE to climb, hold Q to dive, and press F again to land.'],
+    : [null, 'Press F to take off. Arrow keys or WASD steer, hold SHIFT for extra speed, SPACE to climb, Q to dive, and press F again to land.'],
 ];
 
 // Lines for the middle of an errand: catching the prankster on The Strip.

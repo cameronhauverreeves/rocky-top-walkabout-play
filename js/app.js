@@ -1435,6 +1435,8 @@ function updateGuidance(now, realDt) {
   guideTips.hide(story.showing || document.querySelector('dialog[open]') !== null);
   guideTips.update(time);
 }
+// Keeps a phrase on one line, so a key pair never splits across lines.
+const keep = html => '<span class="tip-phrase">'+html+'</span>';
 function startWalkLesson() {
   const touch = touchQuery.matches;
   const key = k => '<kbd>'+k+'</kbd>';
@@ -1445,9 +1447,9 @@ function startWalkLesson() {
     return !!t && Math.hypot(player.x - t.x, player.z - t.z) < 30;
   };
   guideTips.start('walk', [
-    {html: touch ? 'Push the <b>stick</b> forward to walk.' : 'Hold '+key('↑')+' to walk. '+key('←')+' '+key('→')+' turn.',
+    {html: touch ? 'Push the <b>stick</b> forward to walk.' : keep('Hold '+key('↑')+' or '+key('W')+' to walk.')+' '+keep(key('←')+' '+key('→')+' or '+key('A')+' '+key('D')+' to turn.'),
       done: () => tipTravel - from > 6},
-    {html: touch ? 'Push the stick all the way to <b>run</b>.' : 'Hold '+key('Shift')+' as well to <b>run</b>.',
+    {html: touch ? 'Push the stick all the way to <b>run</b>.' : 'Hold '+key('Shift')+' for extra speed: <b>run</b>!',
       done: () => runSeen || riding || touch && traveler.motion.speed > 3},
     {html: touch ? 'Walk up to a scooter and tap <b>Ride</b>.' : 'Walk up to a scooter and press '+key('E')+' to hop on.',
       done: () => riding},
@@ -1464,7 +1466,7 @@ function startFlightLesson() {
   let from = null;
   const height = () => flight.state.y;
   guideTips.start('fly', [
-    {html: touch ? 'Push the stick to fly and steer.' : 'Hold '+key('↑')+' to fly forward. '+key('←')+' '+key('→')+' to turn.',
+    {html: touch ? 'Push the stick to fly and steer.' : keep('Hold '+key('↑')+' or '+key('W')+' to fly forward.')+' '+keep(key('←')+' '+key('→')+' or '+key('A')+' '+key('D')+' to turn.'),
       done: () => flight.state.speed > 16},
     {html: touch ? 'Hold <b>Climb</b> to go up.' : 'Hold '+key('Space')+' to <b>climb</b>.',
       done: () => { from ??= height(); return height() - from > 8; }},

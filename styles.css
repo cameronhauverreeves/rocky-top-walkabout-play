@@ -386,6 +386,7 @@ kbd {
 .status-bar { border-top: 1px solid #586954; color: var(--muted); font-size: 12px; }
 .keyboard-hints { display: flex; gap: clamp(8px, 1.8vw, 26px); align-items: center; }
 .keyboard-hints span { white-space: nowrap; }
+.keyboard-hints .key-or { font-style: normal; opacity: .7; }
 .status-place { white-space: nowrap; }
 .touch-hint { display: none; }
 .touch-move { position: absolute; width: 78px; height: 78px; border-radius: 50%; bottom: 58px; left: 18px; border: 1px solid #fff3; background: #203a37b8; touch-action: none; display: grid; place-items: center; }
@@ -680,6 +681,7 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
   pointer-events:none; transition:background .25s;
 }
 .guide-tip kbd { display:inline-block; min-width:1.5em; padding:1px 7px; text-align:center; color:#1d3533; border:2px solid #1d3533; border-bottom-width:4px; border-radius:5px; background:#fff; font:800 .95em/1.2 "Segoe UI", system-ui, sans-serif; }
+.guide-tip .tip-phrase { white-space:nowrap; }
 .guide-tip-mark { flex:none; width:28px; height:28px; border-radius:50%; background:#f6a047; display:grid; place-items:center; }
 .guide-tip-mark::before { content:'!'; font:900 17px var(--mono); color:#20150a; }
 .guide-tip.is-done { background:#e2f0c9; }
