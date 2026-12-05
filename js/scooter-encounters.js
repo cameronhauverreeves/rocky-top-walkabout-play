@@ -26,8 +26,9 @@ export function intersection(ax,az,bx,bz,target,margin) {
 }
 
 // How far off the centre line a contact can be and still count as a full hit,
-// as a share of the combined reach. Beyond it the rider only clips them.
-export const glanceShare=.55, clipSpeed=3.5, clipFling=10;
+// as a share of the combined reach. Only a near dead-centre hit is a crash;
+// anything wider pushes the person out of the way and Davy carries on.
+export const glanceShare=.3, clipSpeed=3, clipFling=10;
 
 // The person's offset from the line of travel at contact: a share near 0 is
 // dead centre, near 1 is a brush with the edge. Only people and riders glance.

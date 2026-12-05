@@ -147,7 +147,8 @@ export function createChallenges(storage) {
     state.records[id] = { finishes: old.finishes + 1, bestSeconds };
     const earnedFlight = old.finishes === 0 && completedCount() === flightChallengeGoal;
     quit();
-    return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds, earnedFlight };
+    const cooled = challenge.cools ? elapsed > challenge.cools : undefined;
+    return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds, earnedFlight, cooled };
   }
   function update({ x, z, y, mode, dt }) {
     const challenge = definition();
@@ -156,8 +157,10 @@ export function createChallenges(storage) {
       return interrupt() ? { type: 'reset', id: challenge.id, label: 'Return to the start line to race again' } : null;
     }
     const step = target();
-    if (step.inspect || step.interaction) return null;
     const seconds = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+    // A carried coffee cools from the moment Davy takes it.
+    if (challenge.cools && state.active.step > 0) state.active.elapsed += seconds;
+    if (step.inspect || step.interaction) return null;
     if (challenge.timed && previous && Math.hypot(x - previous.x, z - previous.z) > 3 + seconds * 38) {
       const reset = interrupt();
       previous = { x, z };

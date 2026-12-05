@@ -55,6 +55,16 @@ export function errandModels(T, parent) {
   }
   cylinder.dispose();
 
+  // A takeaway cup: tapered paper, an orange sleeve, a cream lid.
+  const cup=kit.assembly(parent,'Takeaway coffee for the professor');
+  const paper=new T.CylinderGeometry(.043,.033,.15,14);
+  cup.append(paper,[0,.075,0],[1,1,1],cream);paper.dispose();
+  const sleeve=new T.CylinderGeometry(.043,.039,.055,14);
+  cup.append(sleeve,[0,.085,0],[1.06,1,1.06],orange);sleeve.dispose();
+  const lid=new T.CylinderGeometry(.040,.047,.022,14);
+  cup.append(lid,[0,.161,0],[1,1,1],'#efe6d2');lid.dispose();
+  cup.box([.022,.174,0],[.018,.006,.010],green);
+
   const makePerson=createCampusWalkerFactory(T);
   const people={};
   function host(name,role,index){
@@ -94,7 +104,15 @@ export function errandModels(T, parent) {
   const pennant=kit.assembly(guide.limbs[1].arm,'Campus tour pennant');
   pennant.rod([.02,-.42,.09],[.02,-.05,.09],.009,green);
   pennant.box([.105,-.10,.09],[.17,.10,.014],orange);pennant.finish();
-  const items={football:ball.finish(),notebook:book.finish(),shuttles:tube.finish()};
+  const barista=host('Barista','student',4);
+  const apron=kit.assembly(barista.torso,'Barista apron');
+  apron.box([0,1.13,.118],[.24,.36,.014],green);
+  apron.box([0,1.30,.128],[.12,.05,.008],cream);apron.finish();
+  const professor=host('Professor','fan',5);
+  const tweed=kit.assembly(professor.torso,'Tweed lapels and bow tie');
+  for(const side of [-1,1])tweed.rod([side*.05,1.44,.11],[side*.10,1.18,.12],.016,'#6b5a44');
+  tweed.box([0,1.43,.125],[.07,.03,.012],orange);tweed.finish();
+  const items={football:ball.finish(),notebook:book.finish(),shuttles:tube.finish(),coffee:cup.finish()};
   for(const item of Object.values(items))item.visible=false;
   kit.dispose();
   return {people,items};

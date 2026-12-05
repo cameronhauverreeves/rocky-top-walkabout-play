@@ -78,28 +78,43 @@ export function createChallengeMarker(T, scene) {
     item=host=handoff=null;
   }
 
-  // After a handoff the recipient can stay where they stand, holding what
-  // Davy brought, while the marker moves on to the next errand.
-  let lingering=null;
-  function keepRecipient() {
-    if(!host||host.existing||!handoff)return false;
-    lingering={figure:host.figure,item,parent:host.figure.parent};
+  // People Davy has met (the giver after a pickup, the recipient after a
+  // handoff) stay where they stand while the marker moves on, and go back to
+  // their day once he is well away.
+  const lingering=[];
+  function linger(heldItem=null) {
+    if(!host||host.existing)return false;
+    lingering.push({figure:host.figure,item:heldItem,parent:host.figure.parent});
     scene.attach(host.figure);
-    host=item=handoff=null;
+    if(!heldItem)host.arms.forEach((arm,i)=>arm.rotation.set(-.065,0,(i?1:-1)*.035));
+    host=null;
     return true;
   }
-  function dropRecipient() {
-    if(!lingering)return;
-    const {figure,item:held,parent}=lingering;
-    lingering=null;
+  function keepRecipient() {
+    if(!handoff||!linger(item))return false;
+    item=handoff=null;
+    return true;
+  }
+  function release(entry) {
+    lingering.splice(lingering.indexOf(entry),1);
+    const {figure,item:held,parent}=entry;
     parent.add(figure);figure.visible=false;
     if(held){held.visible=false;root.add(held);}
+  }
+  function dropRecipient() {
+    while(lingering.length)release(lingering[0]);
+  }
+  function dropFar(x,z,distance) {
+    for(const entry of [...lingering]){
+      entry.figure.getWorldPosition(hostWorld);
+      if(Math.hypot(hostWorld.x-x,hostWorld.z-z)>distance)release(entry);
+    }
   }
 
   function setHost(target) {
     const base=models.people[target.person];
     if(!base)return;
-    if(lingering?.figure===base.figure)dropRecipient();
+    for(const entry of lingering)if(entry.figure===base.figure)release(entry);
     const existing=target.existingActor && scene.getObjectByName(target.existingActor);
     const figure=existing || base.figure;
     const arms=existing ? figure.children.filter(node=>node.name==='Sleeve and hand') : base.limbs.map(limb=>limb.arm);
@@ -140,6 +155,9 @@ export function createChallengeMarker(T, scene) {
   }
 
   function select(target) {
+    // The giver of a pickup stays put; Davy now carries what they handed over.
+    if(current?.marker==='pickup'&&target?.marker==='handoff'&&host&&!host.existing&&
+      models.people[target.person]?.figure!==host.figure)linger();
     clearStop();current=target;
     if(!target)return;
     const kind=target.marker;
@@ -148,7 +166,7 @@ export function createChallengeMarker(T, scene) {
     camera.visible=kind==='postcard';
     halo.visible=true;
     pointer.visible=kind==='pickup'||kind==='handoff';
-    if(lingering&&lingering.item===models.items[target.item])dropRecipient();
+    for(const entry of [...lingering])if(entry.item&&entry.item===models.items[target.item])release(entry);
     item=models.items[target.item];
     if(!item)return;
     item.visible=true;
@@ -223,7 +241,7 @@ export function createChallengeMarker(T, scene) {
       item.quaternion.slerpQuaternions(startQuat,endQuat,flight);
     }else if(item.parent!==catchArm)propInHand();
   }
-  return { update, beginHandoff, updateHandoff, keepRecipient, dropRecipient,
-    get lingering(){return lingering ? lingering.figure.getWorldPosition(hostWorld) : null;},
+  return { update, beginHandoff, updateHandoff, keepRecipient, dropRecipient, dropFar,
+    get lingering(){return lingering.length;},
     get recipientPosition(){return host ? host.figure.getWorldPosition(hostWorld) : null;} };
 }

@@ -709,6 +709,7 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 .challenge-readings { color:#f7ebd5; gap:5px; }
 #challenge-bearing { color:#ffb15e; font:700 17px/1 var(--mono); display:inline-block; }
 #challenge-clock { border-left:1px solid #fff3; padding-left:7px; margin-left:2px; font-variant-numeric:tabular-nums; }
+#challenge-clock.is-cold { color:#9fc4d6; }
 .ride-boosted .ride-readout { color:#20352c; background:#ffe39b; box-shadow:0 0 0 2px #f89c30,0 0 14px #ffb73a85; }
 @media (max-width:560px) {
   #challenge-hud { top:9px; left:8px; padding:7px 8px; gap:4px; max-width:calc(100% - 150px); }

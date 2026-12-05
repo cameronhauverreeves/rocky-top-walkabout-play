@@ -8,6 +8,7 @@ const photos = {
   'birdie-duty': './assets/challenge-birdie-duty.webp',
   'smokeys-sprint': './assets/challenge-smokeys-sprint.webp',
   'hilltop-postcards': './assets/challenge-hilltop-postcards.webp',
+  'hot-coffee': './assets/challenge-hot-coffee.webp',
 };
 
 function clock(seconds) {
@@ -15,11 +16,12 @@ function clock(seconds) {
   return Math.floor(tenths / 600) + ':' + String(Math.floor(tenths / 10) % 60).padStart(2, '0') + '.' + tenths % 10;
 }
 
-const cargoNames = { football:'Game ball', notebook:'Field notebook', shuttles:'Shuttlecocks' };
+const cargoNames = { football:'Game ball', notebook:'Field notebook', shuttles:'Shuttlecocks', coffee:'Hot coffee' };
 const deliveryReplies = {
   'game-ball': '“That’s our game ball. We’re ready for kickoff!”',
   'lost-notebook': '“My field notes! I’d have had to wing this whole tour.”',
   'birdie-duty': '“Fresh birdies! We can play the deciding game.”',
+  'hot-coffee': '“Coffee! Now I can finish grading.”',
 };
 const postcardNames = {seal:'University Seal', pedbridge:'Pedestrian Bridge', ayres:'Ayres Hall'};
 const printKey = 'rocky-top-walkabout:postcard:';
@@ -227,6 +229,13 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     const timer = get('challenge-clock');
     timer.hidden = !challenge.timed;
     if (challenge.timed) timer.textContent = clock(game.active.elapsed);
+    if (challenge.cools && game.active.step > 0) {
+      // Count down the coffee's heat; once it is gone, say so plainly.
+      const left = challenge.cools - game.active.elapsed;
+      timer.hidden = false;
+      timer.textContent = left > 0 ? '☕ Hot · ' + clock(left) : '☕ Gone cold';
+      timer.classList.toggle('is-cold', left <= 0);
+    } else timer.classList.remove('is-cold');
   }
   get('restart-challenge').addEventListener('click', () => {
     if (game.active) restart(find(game.active.id));

@@ -24,7 +24,7 @@ import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
 import {createCrashFx} from './crash-fx.js';
 import {challenges,createChallenges,flightChallengeGoal} from './campus-challenges.js';
-import {storyOpening,storyOrder,storyAfter,nextStoryChallenge} from './campus-story.js';
+import {storyOpening,storyOrder,storyStart,storyAfter,nextStoryChallenge} from './campus-story.js';
 import {createStoryBox} from './story-box.js';
 import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
 import {createChallengeMarker} from './challenge-marker.js';
@@ -606,8 +606,7 @@ function frame(now) {
     fx?.update(realDt);
     story.update(realDt);
     // A recipient who stayed behind goes back to their day once Davy is well away.
-    const lingering=challengeMarker?.lingering;
-    if(lingering&&Math.hypot(lingering.x-player.x,lingering.z-player.z)>45)challengeMarker.dropRecipient();
+    if(challengeMarker?.lingering)challengeMarker.dropFar(player.x,player.z,45);
     if (challengeRunning) updateChallenge(now);
     if (delivery) challengeMarker.updateHandoff(delivery.time);
     renderFrame(dt);
@@ -1351,8 +1350,9 @@ function continueStory(next) {
   playChallenge(challenge);
   announce('New errand · ' + challenge.title);
 }
-// Play: carry on with the story. A new player starts outside Robinson Hall
-// with the game ball; a returning one picks up their errand where it begins.
+// Play: carry on with the story. A new player starts outside Publix and
+// heads to Robinson Hall for the game ball; a returning one picks up their
+// errand where it begins.
 function play() {
   if (!renderer) return;
   const id = !district && campus ? challengeGame.active?.id ?? nextStoryChallenge(challengeGame.record) : null;
@@ -1363,7 +1363,12 @@ function play() {
   parkBeforeTravel();
   flying = false;
   updateMode();
-  arriveAtRouteStart(challengeGame.target.route);
+  if (opening) {
+    // Facing the store, tilted up so the Publix sign is in view.
+    arriveAtRouteStart([[storyStart.x,storyStart.z],[storyStart.lookX,storyStart.lookZ]]);
+    player.pitch = storyStart.pitch;
+  }
+  else arriveAtRouteStart(challengeGame.target.route);
   refreshHud(); refreshMaps(); renderFrame();
   if (opening) {
     releaseControls();

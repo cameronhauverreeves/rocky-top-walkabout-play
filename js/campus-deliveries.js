@@ -1,6 +1,7 @@
 import { robinsonPoint } from './robinson-layout.js';
 import { hperPoint } from './hper.js';
 import { neylandWalk } from './neyland-walk.js';
+import { hillWalk } from './walk-route.js';
 
 // OSM pedestrian centerlines © OpenStreetMap contributors, ODbL.
 // Join the Robinson courtyard loop to Andy Holt and the Ped Walkway at Hodges.
@@ -27,6 +28,9 @@ const desk = robinsonPoint(.1, 4.6);
 const notebook = [28, -61.82], sealGuide = [71.889, -103.498];
 const shuttlePickup = hperPoint(13.5, 40);
 const courtside = hperPoint(-11.8, 24.3);
+// Seconds a coffee stays hot once Davy takes it: running the 500 m climb
+// barely makes it; a scooter has time to spare.
+export const coffeeHotSeconds = 90;
 
 export const deliveryDefinitions = [
   {
@@ -71,5 +75,19 @@ export const deliveryDefinitions = [
         {at:hperPoint(-3,9), text:'Turn toward the courtside benches to find the captain.'},
       ],
       route:[shuttlePickup,...[[13.5,30],[13.5,9],[1.5,9],[-3,9],[-3,24.3]].map(p=>hperPoint(...p)),courtside], y:43.18},
+  },
+  {
+    id:'hot-coffee',title:'Hot Coffee, Steep Hill',timed:false,startMode:'scooter',cools:coffeeHotSeconds,
+    description:'Take a professor’s coffee from the barista outside Hodges and get it up The Hill to Ayres Hall before it goes cold.',
+    start:hillWalk[0],lookAt:hillWalk[2],item:'coffee',
+    pickup:{label:'Get the professor’s coffee from the barista by Hodges',interaction:'Take the coffee',
+      cleared:'Hot coffee in hand. Go!',person:'Barista',route:hillWalk.slice(0,3)},
+    handoff:{label:'Get the coffee to the professor at Ayres Hall while it’s hot',interaction:'Hand over the coffee',
+      cleared:'The professor has the coffee',person:'Professor',
+      directions:[
+        {at:hillWalk[2], text:'Head for the university seal, then over the pedestrian bridge.'},
+        {at:hillWalk[37], text:'Climb The Hill to Ayres Hall. A scooter makes short work of the steps.'},
+      ],
+      route:hillWalk.slice(2)},
   },
 ];

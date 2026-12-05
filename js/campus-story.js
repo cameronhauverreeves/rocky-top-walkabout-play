@@ -2,17 +2,21 @@
 // with thanks him and sets up the next one, in a text box at the bottom of
 // the screen. Lines are [speaker, text]; a null speaker is narration.
 
-export const storyOrder = ['game-ball', 'lost-notebook', 'hilltop-postcards', 'birdie-duty', 'smokeys-sprint'];
+export const storyOrder = ['game-ball', 'lost-notebook', 'birdie-duty', 'hot-coffee', 'smokeys-sprint'];
+
+// A new player begins outside the Publix at University Commons and has to
+// make their own way to Robinson Hall for the first errand.
+export const storyStart = { x: -812.3, z: 418.4, lookX: -834.2, lookZ: 428.2, pitch: .3 };
 
 const phone = name => [null, 'Bzzzt… bzzzt… Davy’s phone is ringing! It’s the ' + name + '!'];
 
-// Played once, when a new player presses Play outside Robinson Hall.
+// Played once, when a new player presses Play outside Publix.
 export const storyOpening = [
-  ['RESIDENT ASSISTANT', 'Davy! Over here! You’re the one in the coonskin cap, right? Can’t miss you.'],
-  ['RESIDENT ASSISTANT', 'We have a situation. Saturday’s GAME BALL got delivered to Robinson Hall by mistake.'],
-  ['RESIDENT ASSISTANT', 'It’s sitting on our front desk, and Neyland’s EQUIPMENT MANAGER is pacing a trench into the sideline.'],
-  ['RESIDENT ASSISTANT', 'Grab it from the desk inside and run it all the way to the stadium. In through Gate 21!'],
-  ['RESIDENT ASSISTANT', 'And watch out for the scooter kids. They do NOT brake.'],
+  ['RESIDENT ASSISTANT', 'Davy! Over here, by the carts! You’re the one in the coonskin cap, right? Can’t miss you.'],
+  ['RESIDENT ASSISTANT', 'I’m the RA at ROBINSON HALL. I’m just on a snack run, but we have a situation.'],
+  ['RESIDENT ASSISTANT', 'Saturday’s GAME BALL got delivered to Robinson by mistake. It’s sitting on our front desk.'],
+  ['RESIDENT ASSISTANT', 'Neyland’s EQUIPMENT MANAGER is pacing a trench into the sideline. Get over to Robinson, grab the ball and run it to the stadium!'],
+  ['RESIDENT ASSISTANT', 'Follow the arrow at the top of the screen. And watch out for the scooter kids. They do NOT brake.'],
 ];
 
 // What each person says when Davy finishes their errand.
@@ -25,18 +29,20 @@ const thanks = {
     ['TOUR LEADER', 'My field notebook! Forty years of campus trivia and three truly terrible puns, all safe!'],
     ['TOUR LEADER', 'I was about to tell this group that Ayres Hall was built by squirrels. Page twelve says otherwise.'],
   ],
-  'hilltop-postcards': [
-    phone('TOUR LEADER'),
-    ['TOUR LEADER', 'I just saw the postcards. The seal! The bridge! Ayres on the Hill! You have the eye, Davy.'],
-    ['TOUR LEADER', 'The gift shop already sold two of them. To my mother. But still!'],
-  ],
   'birdie-duty': [
     ['BADMINTON CAPTAIN', 'Fresh birdies! We’re back in business!'],
     ['BADMINTON CAPTAIN', 'You came under that overhang like a lightning bolt. I’ve never seen anybody move like that in boots.'],
   ],
+  'hot-coffee': event => event.cooled ? [
+    ['PROFESSOR', 'Ah. Coffee. Room-temperature coffee.'],
+    ['PROFESSOR', 'No, it’s fine. It’s FINE. I’ll just grade a little harder this afternoon.'],
+  ] : [
+    ['PROFESSOR', 'Is that… still steaming? Davy, you magnificent frontiersman.'],
+    ['PROFESSOR', 'I’ve been grading midterms since six. This coffee may have just saved a dozen grades.'],
+  ],
   'smokeys-sprint': [
-    phone('BADMINTON CAPTAIN'),
-    ['BADMINTON CAPTAIN', '{time} on the cycleway! The whole team watched from the gym windows!'],
+    phone('PROFESSOR'),
+    ['PROFESSOR', '{time}! I watched the whole race from my office window. Extra credit, Davy.'],
   ],
 };
 
@@ -50,10 +56,10 @@ const setup = {
     [null, 'She dropped her FIELD NOTEBOOK somewhere outside HODGES LIBRARY. Every joke in her tour is in there.'],
     [null, 'She’s waiting with the tour group at the UNIVERSITY SEAL. Think you could find it for her?'],
   ],
-  'hilltop-postcards': [
-    [null, 'One more favor. The tour gift shop has run clean out of POSTCARDS.'],
-    [null, 'Could you snap three on the climb up THE HILL? The UNIVERSITY SEAL, the PEDESTRIAN BRIDGE and AYRES HALL at the top.'],
-    [null, 'Press INSPECT when each one fills the frame. Smile!'],
+  'hot-coffee': [
+    [null, 'Oh, one more thing. My PROFESSOR is up in AYRES HALL grading our midterms right now.'],
+    [null, 'Her coffee is waiting with the BARISTA outside HODGES LIBRARY. Hot coffee, happy professor. Happy professor, better grades!'],
+    [null, 'It goes cold in a minute and a half, and THE HILL is steep. Grab a scooter if you can!'],
   ],
   'birdie-duty': [
     [null, 'Different favor. The badminton team at HPER just smashed their very last SHUTTLECOCK.'],
@@ -61,13 +67,13 @@ const setup = {
     [null, 'Hurry! Badminton waits for no one!'],
   ],
   'smokeys-sprint': [
-    [null, 'Anybody that quick belongs on the ANDY HOLT CYCLEWAY.'],
-    [null, 'Grab a scooter or a bike and race SMOKEY’S SPRINT: cross the start line, hit all four boost strips and beat the clock!'],
+    [null, 'Now, if you want to find out how fast you really are, they’re racing SMOKEY’S SPRINT on the ANDY HOLT CYCLEWAY.'],
+    [null, 'Grab a scooter or a bike, cross the start line, hit all four boost strips and beat the clock!'],
   ],
 };
 
 const finale = [
-  [null, 'Word gets around fast on Rocky Top. The game ball, the notebook, the postcards, the birdies, the sprint…'],
+  [null, 'Word gets around fast on Rocky Top. The game ball, the notebook, the birdies, the coffee, the sprint…'],
   [null, 'Campus is yours, Davy. Keep exploring, and open CHALLENGES whenever you want to beat your best.'],
 ];
 const flightLine = [null, 'Davy unlocked FLIGHT! Press F to take off over campus.'];
@@ -85,7 +91,7 @@ export function nextStoryChallenge(record) {
 // The conversation after finishing an errand, and the errand it sets up.
 // The speaker of the thanks carries on into the setup lines.
 export function storyAfter(event, record) {
-  const said = thanks[event.id] ?? [];
+  const said = (typeof thanks[event.id] === 'function' ? thanks[event.id](event) : thanks[event.id]) ?? [];
   const speaker = said.findLast(([name]) => name)?.[0] ?? null;
   const voice = lines => lines.map(([name, text]) => [name ?? speaker, text]);
   const lines = said.map(([name, text]) => [name, text.replace('{time}', storyTime(event.elapsed ?? 0))]);
