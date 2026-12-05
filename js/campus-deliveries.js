@@ -33,15 +33,21 @@ export const publixToRobinson = [[-764.7,386.5],[-751.3,413.6],[-686.3,545.1],[-
 const entrance = robinsonPoint(0, -3.72), door = robinsonPoint(0, .1);
 const desk = robinsonPoint(.1, 4.6);
 const notebook = [28, -61.82], sealGuide = [71.889, -103.498];
-// From the club meeting point outside Hodges, follow Ped Walkway west to
-// the Andy Holt sidewalk, then turn into the HPER courtyard.
-const andyHoltTurn = robinsonToHodges.findIndex(([x,z]) => x === -281.28 && z === 208.76);
-const hodgesToHper = [...robinsonToHodges.slice(andyHoltTurn,-1).reverse(),
-  [-279.25,216.45],[-278.21,220.37],[-276.78,225.8],[-282.95,231.17],hperPoint(13.5,40)];
-const shuttlePickup = hodgesToHper[0];
+// From the TRECS bike racks across the rec complex and onto Andy Holt.
+const shuttlePickup = [-385.35,482.46];
+const hperCourtyard = hperPoint(13.5,40);
+const trecsToHper = [shuttlePickup,[-389.57,477.75],[-411.48,453.3],[-412.69,451.96],
+  [-395.51,438.26],[-406.84,426.39],[-411.06,413.7],[-439.65,384.22],[-443.98,379.42],
+  [-448.59,378.16],[-449.42,376.16],[-439.18,372.32],[-433.42,369.96],[-434.39,367.73],
+  [-434.58,365.23],[-433.83,363.24],[-433.04,361.94],[-427.5,356.68],[-408.73,340.38],
+  [-371.58,308.44],[-371.24,303.39],[-370.76,296.39],[-346.61,275.28],[-331.76,262.29],
+  [-306.51,240.29],[-302.79,242.5],[-298.53,245.03],[-295.22,241.82],[-282.95,231.17],hperCourtyard];
 const courtside = hperPoint(-11.8, 24.3);
-// Seconds a coffee stays hot once Davy takes it: running the 500 m climb
-// barely makes it; a scooter has time to spare.
+const unionCoffee = [119.59,-272.65];
+const plazaToBridge = [unionCoffee,[124.47,-261.95],[125.58,-259.52],[135.58,-237.62],
+  [137.71,-232.98],[139.87,-228.24],[140.65,-225.13],[159.43,-183.74],[160.08,-182.02]];
+const unionToAyres = [...plazaToBridge,...hillWalk.slice(34)];
+// The clock starts when Davy receives the cup at the Union.
 export const coffeeHotSeconds = 90;
 // The Strip: the shop-side sidewalk of Cumberland Avenue, from Walgreens west
 // past The Half Barrel and D.P. Dough. The prankster rides it back and forth.
@@ -104,32 +110,32 @@ export const deliveryDefinitions = [
   },
   {
     id:'birdie-duty',title:'Birdie Duty',timed:false,startMode:'walk',
-    description:'The badminton club volunteer is waiting outside Hodges for the first-time players. Take his spare shuttles to the captain at HPER so the match can keep going.',
-    start:robinsonToHodges.at(-1),lookAt:shuttlePickup,item:'shuttles',
-    pickup:{label:'Meet the club volunteer on Ped Walkway outside Hodges',interaction:'Take the shuttlecocks',
-      cleared:'Shuttlecocks collected',person:'Gear volunteer',y:47.06,actorAt:[12.5,-46.6],route:[robinsonToHodges.at(-1),shuttlePickup]},
+    description:'The badminton club volunteer is waiting by the bike racks at TRECS for the first-time players. Take his spare shuttles to the captain at HPER so the match can keep going.',
+    start:trecsToHper[1],lookAt:shuttlePickup,item:'shuttles',
+    pickup:{label:'Meet the club volunteer at the TRECS bike racks',interaction:'Take the shuttlecocks',
+      cleared:'Shuttlecocks collected',person:'Gear volunteer',y:37.28,actorAt:[-385.9,483.58],route:[trecsToHper[1],shuttlePickup]},
     handoff:{label:'Deliver the shuttlecocks to the badminton captain',interaction:'Give the captain the shuttlecocks',
       cleared:'Fresh shuttles for the next rally',person:'Badminton captain',actorAt:hperPoint(-12.6,25.35),
       directions:[
-        {at:shuttlePickup, text:'Follow Ped Walkway west from Hodges toward HPER.'},
-        {at:hodgesToHper.at(-1), text:'Walk under the brick overhang and take the gym doors on your left.'},
+        {at:shuttlePickup, text:'Follow the path past the Aquatic Center, then take Andy Holt toward HPER.'},
+        {at:hperCourtyard, text:'Walk under the brick overhang and take the gym doors on your left.'},
         {at:hperPoint(-3,9), text:'Turn toward the courtside benches to find the captain.'},
       ],
-      route:[...hodgesToHper,...[[13.5,30],[13.5,9],[1.5,9],[-3,9],[-3,24.3]].map(p=>hperPoint(...p)),courtside], y:43.18},
+      route:[...trecsToHper,...[[13.5,30],[13.5,9],[1.5,9],[-3,9],[-3,24.3]].map(p=>hperPoint(...p)),courtside], y:43.18},
   },
   {
     id:'hot-coffee',title:'Hot Coffee, Steep Hill',timed:false,startMode:'scooter',cools:coffeeHotSeconds,
-    description:'Take a professor’s coffee from the barista outside Hodges and get it up The Hill to Ayres Hall before it goes cold.',
-    start:hillWalk[0],lookAt:hillWalk[2],item:'coffee',
-    pickup:{label:'Get the professor’s coffee from the barista by Hodges',interaction:'Take the coffee',
-      cleared:'Hot coffee in hand. Go!',person:'Barista',route:hillWalk.slice(0,3)},
+    description:'Take a professor’s coffee from the barista on the Student Union’s 21st Mortgage Plaza and get it up The Hill to Ayres Hall before it goes cold.',
+    start:plazaToBridge[1],lookAt:unionCoffee,item:'coffee',
+    pickup:{label:'Get the professor’s coffee on 21st Mortgage Plaza at the Student Union',interaction:'Take the coffee',
+      cleared:'Hot coffee in hand. Go!',person:'Barista',y:37.37,route:[plazaToBridge[1],unionCoffee]},
     handoff:{label:'Get the coffee to the professor at Ayres Hall while it’s hot',interaction:'Hand over the coffee',
       cleared:'The professor has the coffee',person:'Professor',
       directions:[
-        {at:hillWalk[2], text:'Head for the university seal, then over the pedestrian bridge.'},
+        {at:unionCoffee, text:'Leave the plaza along the Union and cross the pedestrian bridge toward The Hill.'},
         {at:hillWalk[37], text:'Climb The Hill to Ayres Hall. A scooter makes short work of the steps.'},
       ],
-      route:hillWalk.slice(2)},
+      route:unionToAyres},
   },
   {
     id:'strip-chase',title:'Strip Chase',timed:false,startMode:'scooter',

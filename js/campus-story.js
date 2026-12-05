@@ -89,12 +89,12 @@ const setup = {
   ],
   'hot-coffee': [
     [null, 'Oh, one more thing. My PROFESSOR is up in AYRES HALL grading our midterms right now.'],
-    [null, 'Her coffee is waiting with the BARISTA outside HODGES LIBRARY. Hot coffee, happy professor. Happy professor, better grades!'],
+    [null, 'Her usual order is ready at the STUDENT UNION. The barista will meet you out on 21st MORTGAGE PLAZA. Hot coffee, happy professor. Happy professor, better grades!'],
     [null, 'It goes cold in a minute and a half, and THE HILL is steep. Grab a scooter if you can!'],
   ],
   'birdie-duty': [
     [null, 'Different favor. The badminton team at HPER just smashed their very last SHUTTLECOCK.'],
-    [null, 'The club volunteer has a spare tube over by HODGES LIBRARY. He promised the first-timers he’d meet them on PED WALKWAY and walk them to practice.'],
+    [null, 'Try the bike racks outside TRECS. The club volunteer has the spare birdies, but he promised the new players he’d meet them there and walk them to their first practice.'],
     [null, 'Could you take the tube ahead to the CAPTAIN inside HPER? They’re tied at twenty and nobody wants to call it a draw.'],
   ],
   // The professor tells it first-hand; anyone else passes the news along.
