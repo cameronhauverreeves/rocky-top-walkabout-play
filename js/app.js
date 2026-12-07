@@ -26,6 +26,7 @@ import {createCrashFx} from './crash-fx.js';
 import {challenges,createChallenges,flightChallengeGoal} from './campus-challenges.js';
 import {storyOpening,controlsLesson,storyOrder,storyStart,storyHostSpot,storyAfter,storyStep,nextStoryChallenge} from './campus-story.js';
 import {createGuideArrows,createGoalBeacon,createWrongWayWatch,wrongWayLines} from './guide-arrows.js';
+import {rescueSpot} from './rescue.js';
 import {createGuideTips} from './guide-tips.js';
 import {createNoRideZones} from './ride-limits.js';
 import {crashSpeed} from './flight-physics.js';
@@ -414,6 +415,31 @@ function resetPosition() {
   eyeFloor = player.floorY;
   resetTraveler();
   selected = landmarks[0].id;
+}
+
+function rescuePlayer() {
+  if (!active || !campus || story.showing || delivery || leavingDistrict) return;
+  const spot = rescueSpot(campus,player,atQuarry,(x,z,y)=>parkedCarBlocks(scene,x,z,y));
+  if (!spot) { announce('Couldn’t find a clear landing. Try again in a moment.'); return; }
+  for (const panel of [mapDialog,helpDialog]) if (panel.open) panel.close();
+  releaseControls();
+  const restartedRace = challengeRunning && challengeGame.interrupt();
+  const yaw = flying ? flight.state.yaw : traveler.motion.yaw;
+  flying = flightPaused = false;
+  Object.assign(player,{x:spot.x,z:spot.z,floorY:spot.floorY,altitude:0,pitch:restPitch,
+    yaw:Number.isFinite(yaw) ? yaw : 0});
+  eyeFloor = spot.floorY;
+  resetTraveler();
+  updateMode();
+  lastChallengeTick = undefined;
+  if (challengeRunning) {
+    drawChallengeMarker(performance.now());
+    challengeBoard.track(player,travelMode());
+  }
+  saveActiveJourney();
+  refreshHud(); refreshMaps(); renderFrame();
+  announce('Back on the path near '+spot.label+(restartedRace ? ' · Race reset to the start line' : ''));
+  canvas.focus({preventScroll:true});
 }
 
 function resetTraveler() {
@@ -1598,6 +1624,8 @@ function showPanel(dialog) {
   releaseControls();
   if (!dialog.open) dialog.showModal();
   syncSoundPause();
+  if (dialog === mapDialog || dialog === helpDialog)
+    dialog.querySelector('[data-rescue]').hidden = !active || !campus || story.showing || Boolean(delivery);
   if (dialog === mapDialog) refreshMaps();
 }
 
@@ -1840,6 +1868,7 @@ for (const id of ['challenges-button','challenge-hud']) get(id).addEventListener
 get('map-button').addEventListener('click', () => showPanel(mapDialog));
 get('minimap-button').addEventListener('click', () => showPanel(mapDialog));
 get('fallback-map').addEventListener('click', () => showPanel(mapDialog));
+for (const button of document.querySelectorAll('[data-rescue]')) button.addEventListener('click',rescuePlayer);
 get('help-button').addEventListener('click', () => showPanel(helpDialog));
 
 function syncSoundPause() {
@@ -2065,6 +2094,11 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (!active) return;
+  if (event.code === 'KeyU') {
+    if (!event.repeat) rescuePlayer();
+    event.preventDefault();
+    return;
+  }
   if (event.code === 'Escape') {
     if (event.repeat) return;
     if (!look.consumeEscape()) showPanel(helpDialog);

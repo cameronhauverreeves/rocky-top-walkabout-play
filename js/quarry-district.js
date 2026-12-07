@@ -143,7 +143,6 @@ function configureInterface(){
   el('quarry-download').append(el('download-data'));
   el('intro').querySelector('h1').innerHTML='Quarry<br><em>Trail.</em>';
   el('intro-description').textContent='Explore the apartments, clubhouse and pool courtyard.';
-  el('intro').querySelector('.guided-choices').hidden=true;
   document.querySelector('.guide-fact .eyebrow').textContent='PROPERTY NOTE';
   el('fallback-map').textContent='Open property map';
 }
