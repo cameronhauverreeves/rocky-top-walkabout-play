@@ -176,6 +176,10 @@
       <div class="layers" aria-label="Map layer"><button id="map-streets" type="button" aria-pressed="true">Paths &amp; terrain</button><button id="map-aerial" type="button" aria-pressed="false">Aerial</button></div>
       <label id="building-picker"><span>Find a building</span><select id="building-select" aria-label="Find a building"><option value="">Choose a building…</option></select></label>
     </div>
+    <div class="district-options">
+      <a id="district-travel" class="map-walk district-travel" href="?view=quarry-trail">Visit Quarry Trail apartments <span>Go there now</span></a>
+      <button id="map-regional-route" class="map-walk" type="button">Follow the route to Quarry Trail <span>Start at Henley Bridge</span></button>
+    </div>
     <div class="full-map" id="full-map">
       <canvas id="map-canvas"></canvas>
       <div id="map-markers"></div>
@@ -186,8 +190,6 @@
     <p id="ride-map-key" hidden><b>B</b> Parked bike <b>S</b> Parked scooter</p>
     <div class="map-list" id="map-list" aria-label="Fast travel destinations"></div>
     <div id="map-travel-actions">
-      <button id="map-regional-route" class="map-walk" type="button">Travel to Quarry Trail <span>Start at Henley Bridge · via South Knoxville</span></button>
-      <a id="district-travel" class="map-walk district-travel" href="?view=quarry-trail">Visit Quarry Trail apartments <span>South Knoxville</span></a>
       <button id="map-stadium-flight" class="map-walk" type="button">Fly over Neyland Stadium</button>
       <button id="map-neyland" class="map-walk" type="button">Walk Hodges to Neyland <span>Through Blueberry Falls and into the stadium at Gate 21</span></button>
       <button id="map-walk" class="map-walk" type="button">Walk Hodges to Ayres <span>via the pedestrian bridge and The Hill</span></button>

@@ -1256,8 +1256,6 @@ function locateOnMap(x,z,title,showDistance=false) {
 function syncChallengeTravel() {
   get('map-travel-actions').hidden = challengeRunning;
   get('home-button').hidden = challengeRunning;
-  const quarry = get('building-select').querySelector('option[value="quarry-trail"]');
-  if (quarry) quarry.disabled = challengeRunning;
   get('map-instructions-text').textContent = challengeRunning
     ? 'The flag marks your objective. Select a building or landmark to locate it on the map.'
     : 'Choose a landmark to jump to its viewpoint.';
@@ -1695,6 +1693,12 @@ function startRegionalRoute(){
   if(wasFlying)flight.launch(player,{yaw:player.yaw,y:campus.flightFloor(player.x,player.z)+15,speed});
   setTrailDestination(direction);refreshHud();refreshMaps();renderFrame();canvas.focus({preventScroll:true});
 }
+get('district-travel').addEventListener('click',event=>{
+  if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+    pauseChallenge();
+    parkBeforeTravel();
+  }
+});
 get('map-regional-route').addEventListener('click',startRegionalRoute);
 
 function stopGuidedWalk() {
@@ -1793,6 +1797,7 @@ for(const b of campusFootprints.filter(b=>buildingName(b)&&exteriorProfiles[b.id
   link.target='_blank';link.rel='noopener noreferrer';li.append(link);referenceList.append(li);
 }
 function visitBuilding(id, entrance) {
+  if(id==='quarry-trail') { get('district-travel').click(); return; }
   if (challengeRunning) {
     const pin = id === 'neyland-west' ? westTowerPoint(-14) : id === 'union-bus' ? [121,-101] : null;
     const entry = pin ? {x:pin[0], z:pin[1]} : directory.find(row => row.id === id);
@@ -1809,7 +1814,6 @@ function visitBuilding(id, entrance) {
     arriveAtBuilding({x:121,z:-101,lookX:111.64,lookZ:-101.88,pitch:-.08},'Volunteer Boulevard · Middle Drive bus stop');
     return;
   }
-  if(id==='quarry-trail') { location.assign(get('district-travel').href); return; }
   if(district && campus){
     const view = district.buildingArrival(id,campus);
     if(view) arriveAtBuilding(view, district.buildingName(id));
@@ -2210,7 +2214,7 @@ export async function startGame(showStage) {
   await initializeWorld(showStage);
   soundButton.hidden = !campus || !(window.AudioContext || window.webkitAudioContext);
   get('sound-settings').hidden = soundButton.hidden;
-  if(atQuarry)get('map-regional-route').innerHTML='Travel to UT campus <span>Start at the Cherokee Trail entrance</span>';
+  if(atQuarry)get('map-regional-route').innerHTML='Follow the route to UT campus <span>Start at the Cherokee Trail entrance</span>';
   const linkedErrand = challenges.find(c => c.id === arrival.searchParams.get('errand') && c.steps.some(s => s.marker === 'handoff'));
   if(restoreActiveJourney()){ /* The tab reloaded during a challenge. */ }
   else if(resumeCrossing()){ /* The boundary crossing restored the traveler. */ }
