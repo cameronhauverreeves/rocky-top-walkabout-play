@@ -1,5 +1,34 @@
 import { errandModels } from './errand-models.js';
 
+// A single, camera-facing sign stays readable through turns. Invert its
+// colours when Davy can grab the bag, even with motion effects disabled.
+function casePin(T, ready) {
+  if(typeof document==='undefined')return null;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=128;
+  const g=canvas.getContext('2d'), ink='#163c3a', paper='#fff1d2', orange='#ffa135';
+  g.lineJoin='round';
+  g.beginPath();
+  g.moveTo(64,122);
+  g.arc(64,54,47,Math.PI*.75,Math.PI*.25);
+  g.closePath();
+  g.fillStyle=ready?paper:ink;
+  g.fill();
+  g.lineWidth=10;g.strokeStyle=ink;g.stroke();
+  g.lineWidth=5;g.strokeStyle=ready?paper:orange;g.stroke();
+  g.fillStyle=g.strokeStyle=ready?ink:paper;
+  g.lineWidth=7;
+  g.strokeRect(52,30,24,16);
+  g.fillRect(32,41,64,40);
+  g.fillStyle=ready?paper:ink;
+  g.fillRect(32,55,64,5);
+  g.fillStyle=orange;
+  g.fillRect(57,52,14,12);
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;
+  return map;
+}
+
 // The marker, its item, and the person at the stop use the same physical
 // location as the interaction prompt. Only the active stop is drawn.
 export function createChallengeMarker(T, scene) {
@@ -60,12 +89,18 @@ export function createChallengeMarker(T, scene) {
     }
   }
   marker.add(camera,pointer);
+  const followPin=casePin(T,false), grabPin=casePin(T,true);
+  const pin=new T.Sprite(new T.SpriteMaterial({map:followPin,toneMapped:false,depthWrite:false}));
+  pin.name='Briefcase pin';
+  pin.center.set(.5,0);
+  marker.add(pin);
 
-  let current, item, host, shirt, handoff, pointerHeight = 0;
+  let current, item, host, shirt, handoff, snatch, pointerHeight = 0;
   const startPos=new T.Vector3(),endPos=new T.Vector3(),hostWorld=new T.Vector3();
   const startQuat=new T.Quaternion(),endQuat=new T.Quaternion();
   const heldAt=new T.Vector3(-.006,-.435,.11);
   const finalTurn=new T.Quaternion();
+  const bagTurn=new T.Quaternion().setFromEuler(new T.Euler(.07,.26,-.1));
   const smooth=t=>t*t*(3-2*t);
   const clamp=value=>Math.max(0,Math.min(1,value));
 
@@ -127,8 +162,10 @@ export function createChallengeMarker(T, scene) {
       // Riding: stood on his deck at the moving stop; the root turns to his heading.
       host.x=target.x;host.z=target.z;
       figure.visible=true;
-      figure.position.set(0,base.scooterDeckY??0,0);
+      figure.position.set(0,0,0);
       figure.rotation.set(0,0,0);
+      host.travel=0;
+      base.fade(1);
     }else if(!existing){
       figure.visible=true;
       figure.position.set(x-target.x,target.actorY === undefined ? 0 : target.actorY-root.position.y,z-target.z);
@@ -146,6 +183,9 @@ export function createChallengeMarker(T, scene) {
     }else if(kind==='notebook'){
       item.position.set(.148,.13,.119);
       item.rotation.set(1.49,.06,-.32);
+    }else if(kind==='briefcase'){
+      item.position.set(.045,.39,.222);
+      item.rotation.set(.03,0,-.14);
     }else{
       item.position.set(.174,.14,.11);
       item.rotation.set(.41,.30,-.28);
@@ -160,23 +200,63 @@ export function createChallengeMarker(T, scene) {
     item.quaternion.copy(finalTurn);
   }
 
-  // The giver of a pickup (or a caught prankster) stays put; Davy now carries
-  // what they handed over. Leave them before the marker moves on.
-  function leaveGiver(target) {
-    if((current?.marker==='pickup'||current?.marker==='chase')&&target?.marker==='handoff'&&host&&!host.existing&&
-      models.people[target.person]?.figure!==host.figure)linger();
+  function endSnatch() {
+    if(!snatch)return;
+    const {figure}=snatch.rider;
+    root.add(figure);
+    figure.visible=false;
+    item.position.copy(endPos);
+    item.quaternion.copy(endQuat);
+    snatch=null;
+  }
+
+  function leaveGiver(target,time,reducedMotion) {
+    endSnatch();
+    if(target?.marker!=='handoff'||!host||host.existing||models.people[target.person]?.figure===host.figure)return;
+    if(current.marker==='pickup')linger();
+    if(current.marker!=='chase'||reducedMotion)return;
+    shirt ??= scene.getObjectByName('Buckskin hunting shirt');
+    if(!shirt)return;
+    // Store the grab in Davy's moving frame so a boosted scooter doesn't
+    // leave the briefcase behind or drag it through the camera.
+    shirt.attach(item);
+    startPos.copy(item.position);startQuat.copy(item.quaternion);
+    scene.attach(host.figure);
+    const {position,rotation}=host.figure;
+    snatch={time,rider:models.people[current.person],travel:host.travel,speed:current.speed||0,
+      lean:rotation.z,heading:rotation.y,origin:position.clone(),opacity:1};
+    host=null;
+  }
+
+  function updateSnatch(time) {
+    const t=clamp((time-snatch.time)/.38);
+    if(t>=1){endSnatch();return;}
+    const {rider,origin,speed,heading,lean,travel}=snatch;
+    const distance=speed*.38*t*(1-.32*t);
+    rider.figure.position.set(origin.x+Math.sin(heading)*distance,origin.y,origin.z+Math.cos(heading)*distance);
+    rider.pose(speed,lean*(1-t),travel+distance,time,false);
+    // A boosted or head-on catch can put both riders in the same spot
+    // before the transfer finishes. Fade sooner as the gap closes.
+    shirt.getWorldPosition(hostWorld);
+    const gap=Math.hypot(hostWorld.x-rider.figure.position.x,hostWorld.z-rider.figure.position.z);
+    snatch.opacity=Math.min(snatch.opacity,1-smooth(t),clamp((gap-.6)/.85));
+    rider.fade(snatch.opacity);
+    const arc=Math.sin(Math.PI*t);
+    item.position.lerpVectors(startPos,endPos,smooth(t));
+    item.position.x+=(startPos.x<0?-1:1)*.55*arc;
+    item.position.y+=.42*arc;
+    item.quaternion.slerpQuaternions(startQuat,endQuat,smooth(t));
   }
   function select(target) {
-    leaveGiver(target);
     clearStop();current=target;
     if(!target)return;
     const kind=target.marker;
     root.rotation.y=kind==='race'||kind==='chase' ? target.heading || 0 : 0;
     race.visible=kind==='race';marker.visible=!race.visible;
     camera.visible=kind==='postcard';
-    halo.visible=true;
-    pointer.visible=kind==='pickup'||kind==='handoff'||kind==='chase';
-    if(kind==='chase')halo.visible=false;
+    pointer.visible=kind==='pickup'||kind==='handoff';
+    pin.visible=kind==='chase';
+    halo.visible=!pin.visible;
     for(const entry of [...lingering])if(entry.item&&entry.item===models.items[target.item])release(entry);
     item=models.items[target.item];
     if(!item)return;
@@ -184,6 +264,8 @@ export function createChallengeMarker(T, scene) {
     setHost(target);
     const turn=target.item==='notebook' ? [1.3,.12,.14] : target.item==='football' ? [.15,.25,.44] : [.1,0,-.22];
     finalTurn.setFromEuler(new T.Euler(...turn));
+    if(target.item==='briefcase')heldAt.set(-.016,-.431,.061);
+    else heldAt.set(-.006,-.435,.11);
     if(kind==='pickup'||kind==='chase'){
       if(host && !target.propAnchor){
         host.arms[0].rotation.set(-1.05,0,.28);
@@ -194,16 +276,20 @@ export function createChallengeMarker(T, scene) {
         item.position.set(x-target.x,(target.propHeight??0)+thickness,z-target.z);
         item.rotation.set(0,target.propYaw??.46,0);
       }
-    }else carry(target.item);
+    }else{
+      carry(target.item);
+      if(snatch){endPos.copy(item.position);endQuat.copy(item.quaternion);}
+    }
     const anchor=host ? [host.x,host.z] : target.propAnchor ?? [target.x,target.z];
     pointer.position.set(anchor[0]-target.x,0,anchor[1]-target.z);
     pointerHeight=host ? 2.08 : (target.propHeight??0)+.47;
   }
 
-  function update(target, surfaceY, time = 0, reducedMotion = false) {
-    if(target!==current)leaveGiver(target);
+  function update(target, surfaceY, time = 0, reducedMotion = false, player) {
+    if(target!==current)leaveGiver(target,time,reducedMotion);
     if(target&&Number.isFinite(surfaceY))root.position.set(target.x,surfaceY,target.z);
     if(target!==current)select(target);
+    if(snatch)updateSnatch(time);
     if(target?.marker==='chase')root.rotation.y=target.heading||0;
     root.visible=Boolean(target)&&Number.isFinite(surfaceY);
     if(!root.visible)return;
@@ -216,12 +302,15 @@ export function createChallengeMarker(T, scene) {
       pointer.rotation.y=reducedMotion?0:time*.63;
     }
     if(host&&!host.existing&&target.marker==='chase'){
-      // Briefcase in one hand, the other on the bar, one foot kicking now and then.
-      host.arms[0].rotation.set(-1.05,0,.28);
-      host.arms[1].rotation.set(-1.15,0,-.12);
-      const kick=reducedMotion?0:Math.max(0,Math.sin(time*4.2));
-      const legs=models.people[target.person]?.limbs;
-      if(legs){legs[0].leg.rotation.x=.45*kick;legs[1].leg.rotation.x=-.08;}
+      host.travel+=Math.hypot(target.x-host.x,target.z-host.z);
+      host.x=target.x;host.z=target.z;
+      models.people[target.person].pose(target.speed||0,target.lean||0,host.travel,time,reducedMotion,item,target.boost);
+      const gap=player?Math.hypot(player.x-target.x,player.z-target.z):0;
+      pin.visible=gap<65;
+      pin.material.opacity=clamp((65-gap)/15);
+      pin.material.map=target.reachable?grabPin:followPin;
+      pin.scale.setScalar(Math.max(.55,(gap+4)*.063));
+      pin.position.y=2.10+(reducedMotion||target.chasing?0:.04*Math.sin(2.6*time));
     }else if(host&&!host.existing&&!handoff){
       const wave=reducedMotion?0:Math.max(0,Math.sin(time*1.8));
       host.arms[1].rotation.set(-.88-.22*wave,0,.60+.22*wave);
@@ -231,6 +320,7 @@ export function createChallengeMarker(T, scene) {
 
   function beginHandoff(time, reducedMotion = false) {
     if(current?.marker!=='handoff'||!host||!item)return 0;
+    endSnatch();
     const duration=reducedMotion?.55:1.55;
     item.getWorldPosition(startPos);item.getWorldQuaternion(startQuat);
     host.figure.getWorldPosition(hostWorld);
@@ -252,6 +342,11 @@ export function createChallengeMarker(T, scene) {
     const [catchArm,freeArm]=host.arms;
     host.figure.rotation.y=handoff.yaw;
     catchArm.rotation.set(-1.12-(current.item==='football'?1.40:.40)*lift+.17*settle,0,.49-.26*lift);
+    if(current.item==='briefcase'){
+      catchArm.rotation.z=-.22;
+      finalTurn.copy(catchArm.quaternion).invert().multiply(bagTurn);
+      if(item.parent===catchArm)item.quaternion.copy(finalTurn);
+    }
     freeArm.rotation.set(-.49-(current.item==='shuttles'?1.60:1.94)*lift,0,.40+lift*.49-settle*.22);
     if(flight<1){
       catchArm.localToWorld(endPos.copy(heldAt));

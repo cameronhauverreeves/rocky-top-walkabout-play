@@ -175,8 +175,8 @@ export function createFollowCamera(T, scene, camera) {
   const { reach, groundContactY } = cameraSurfaces(T, scene);
   const pivot = new T.Vector3(), direction = new T.Vector3();
   const oldPivot = new T.Vector3(), oldDirection = new T.Vector3();
-  let arm = NaN, available = NaN, oldLength = NaN, oldAspect = NaN, oldFov = NaN, lift = 0;
-  function reset() { arm = available = NaN; lift = 0; }
+  let arm = NaN, available = NaN, oldLength = NaN, oldAspect = NaN, oldFov = NaN, lift = 0, pursuit = 0;
+  function reset() { arm = available = NaN; lift = pursuit = 0; }
   // How far the boom must swing up so the camera clears rising ground behind
   // Davy (a hill or a flight of steps he is descending) instead of being
   // shoved into his back by the terrain.
@@ -195,8 +195,14 @@ export function createFollowCamera(T, scene, camera) {
     }
     return needed;
   }
-  function update({ x, z, floorY, yaw, pitch, riding = false, flying = false, bank = 0, dt = 1 / 60, speed = 0, ground }) {
+  function update({ x, z, floorY, yaw, pitch, riding = false, flying = false, bank = 0, dt = 1 / 60, speed = 0, ground, chasing = false }) {
     const t = Math.max(0, Math.min(dt, 0.1)), clamp = T.MathUtils.clamp;
+    // Ease up and over one shoulder to see the rider directly ahead.
+    // Moving the boom, never the steering yaw, keeps the road centred.
+    pursuit += (Number(chasing)-pursuit)*-Math.expm1(-t*(chasing?3.2:1.8));
+    const shoulder = riding ? pursuit : 0;
+    const boomYaw = yaw-.145*shoulder;
+    pitch -= .255*shoulder;
     // The boom orbits Davy while the lens follows the player's aim. Capping
     // the boom keeps the camera above the pavement even when looking skyward.
     let elevation = flying ? clamp(.10-pitch,-.70,1.35) : clamp(.22-pitch,-.17,1.23);
@@ -206,13 +212,13 @@ export function createFollowCamera(T, scene, camera) {
     const snapped = !Number.isFinite(arm) || oldPivot.distanceToSquared(pivot) > 9;
     if (!flying && ground) {
       // Rise quickly to clear a slope; settle back down gently once past it.
-      const wanted = liftOverGround(ground, elevation, length, floorY, yaw);
+      const wanted = liftOverGround(ground, elevation, length, floorY, boomYaw);
       lift = snapped || wanted > lift ? (snapped ? wanted : lift + (wanted-lift)*-Math.expm1(-t*14))
         : lift + (wanted-lift)*-Math.expm1(-t*2.2);
       elevation += lift;
     } else lift = 0;
     const horizontal = Math.cos(elevation);
-    direction.set(Math.sin(yaw) * horizontal, Math.sin(elevation), Math.cos(yaw) * horizontal);
+    direction.set(Math.sin(boomYaw) * horizontal, Math.sin(elevation), Math.cos(boomYaw) * horizontal);
     if (snapped || oldPivot.distanceToSquared(pivot) > 0.000001 ||
         oldDirection.distanceToSquared(direction) > 0.000001 || Math.abs(length - oldLength) > 0.02 ||
         oldAspect !== camera.aspect || oldFov !== camera.fov) {

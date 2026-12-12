@@ -2,7 +2,69 @@
 // Each item is one mesh that can move from a countertop to Davy to a recipient.
 import { vehicleParts } from './vehicle-parts.js';
 import { createCampusWalkerFactory } from './campus-person.js';
-import { createScooter, scooterDeckY } from './e-scooter.js';
+import { createScooter, scooterDeckY, scooterGripAt } from './e-scooter.js';
+
+function mountPrankster(T, rider) {
+  const {figure,torso,limbs}=rider;
+  const ride=createScooter(T);
+  figure.scale.setScalar(1);
+  figure.rotation.order='YXZ'; // Keep heading and bank independent when leaving the marker.
+  figure.add(ride.group);
+  ride.group.rotation.y=Math.PI; // Pedestrians face +Z, vehicles face -Z.
+  // The rider and scooter fade together after a snatch. Other pedestrians
+  // still share the factory's original fabric, including the professor.
+  const fabric=torso.material, clothes=fabric.clone(), materials=new Set();
+  figure.traverse(part=>{
+    if(!part.material)return;
+    if(part.material===fabric)part.material=clothes;
+    part.material.transparent=true;
+    part.castShadow=false;
+    materials.add(part.material);
+  });
+  rider.fade=opacity=>{for(const material of materials)material.opacity=opacity;};
+  // Tapered ribbons echo the player's orange boost trail.
+  const ribbons = new T.BufferGeometry();
+  ribbons.setAttribute('position',new T.Float32BufferAttribute(
+    [-.15,0,0,-.035,0,0,-.24,.03,-2.4, .15,0,0,.035,0,0,.24,.03,-2.4],3));
+  const rush = new T.Mesh(ribbons,new T.MeshBasicMaterial({color:0xffac32,side:T.DoubleSide,toneMapped:false}));
+  rush.position.set(0,.16,-.4);
+  rush.visible=false; figure.add(rush);
+  const from=new T.Vector3(), to=new T.Vector3(), inverse=new T.Quaternion();
+  rider.pose=(speed,lean,travel,time,reduced,bag,boost=0)=>{
+    rush.visible=!reduced && boost>0 && speed>4;
+    rush.scale.z=Math.min(1,boost*2)*(.95+.05*Math.sin(time*21));
+    const pace=Math.min(1,speed/12);
+    const wind=reduced?0:pace*Math.sin(time*3.8);
+    const steer=-lean*.62;
+    figure.rotation.z=lean;
+    ride.update({scooting:true,travel,steering:steer});
+    const pitch=.075+.115*pace+.009*wind;
+    torso.rotation.x=pitch;
+    torso.position.set(0,scooterDeckY-.008+.96*(1-Math.cos(pitch)),-.035-.96*Math.sin(pitch));
+    for(const {side,leg,knee,arm} of limbs){
+      // Stagger the sneakers down the narrow deck. Pivot each shin around
+      // its point of contact so both feet stay planted through bends.
+      const front=side>0, thigh=front?-.34:-.01, shin=front?.026:.31;
+      leg.position.set(side*.05,scooterDeckY+.415*Math.cos(thigh)+.535*Math.cos(shin)+.162*Math.sin(shin),-.035);
+      leg.rotation.x=thigh;
+      knee.rotation.x=shin-thigh;
+      arm.position.set(side*.209,1.377,0).applyQuaternion(torso.quaternion).add(torso.position);
+    }
+    // Fit the steering hand to the moving grip, even at full bank.
+    const arm=limbs[1].arm;
+    scooterGripAt(to,-1,steer).applyQuaternion(ride.group.quaternion).sub(arm.position);
+    from.set(.016,-.431,.061);
+    arm.scale.y=to.length()/from.length();
+    arm.quaternion.setFromUnitVectors(from.multiply(arm.scale).normalize(),to.normalize());
+    const free=limbs[0].arm;
+    free.rotation.set(.03+pace*.23+.05*wind,0,-.53);
+    if(bag){
+      // The handle is the origin, so the case swings independently of the sleeve.
+      bag.rotation.set(.18*pace+.04*wind,Math.PI-.31,.10-lean*.65);
+      bag.quaternion.premultiply(inverse.copy(free.quaternion).invert());
+    }
+  };
+}
 
 export function errandModels(T, parent) {
   const kit = vehicleParts(T);
@@ -75,7 +137,12 @@ export function errandModels(T, parent) {
   briefcase.rod([-.07,.155,0],[-.05,.205,0],.010,'#3d2618');
   briefcase.rod([-.05,.205,0],[.05,.205,0],.010,'#3d2618');
   briefcase.rod([.05,.205,0],[.07,.155,0],.010,'#3d2618');
-  briefcase.box([.17,.15,.03],[.05,.03,.002],cream);
+  briefcase.box([.14,.15,.03],[.088,.044,.005],cream);
+  briefcase.box([-.10,-.03,.054],[.106,.075,.007],orange);
+  briefcase.box([-.10,-.02,.059],[.06,.013,.005],cream);
+  briefcase.box([-.10,-.04,.059],[.018,.038,.005],cream);
+  const caseHandle=briefcase.finish();
+  caseHandle.children[0].position.y=-.205;
 
   const makePerson=createCampusWalkerFactory(T);
   const people={};
@@ -124,12 +191,22 @@ export function errandModels(T, parent) {
   const tweed=kit.assembly(professor.torso,'Tweed lapels and bow tie');
   for(const side of [-1,1])tweed.rod([side*.05,1.44,.11],[side*.10,1.18,.12],.016,'#6b5a44');
   tweed.box([0,1.43,.125],[.07,.03,.012],orange);tweed.finish();
-  // The prankster rides his own scooter; it moves and lingers with him.
-  const prankster=host('Prankster','student',7);
-  const ride=createScooter(T);
-  ride.group.visible=true;ride.group.rotation.y=Math.PI;ride.group.position.y=-scooterDeckY;
-  prankster.figure.add(ride.group);prankster.scooterDeckY=scooterDeckY;
-  const items={football:ball.finish(),notebook:book.finish(),shuttles:tube.finish(),coffee:cup.finish(),briefcase:briefcase.finish()};
+  // Orange singlet and checkerboard bib pick him out among the other riders.
+  const runner=host('Prankster','student',7);
+  const vest=kit.assembly(runner.torso,'Checkerboard racing vest');
+  const panel=new T.CylinderGeometry(1,.89,1,8,1,false,Math.PI/8);
+  vest.append(panel,[0,1.181,0],[.218,.392,.148],orange);
+  panel.dispose();
+  for(const side of [-1,1]){
+    vest.curve([[side*.104,1.36,-.103],[side*.104,1.434,-.062],[side*.104,1.45,0],
+      [side*.104,1.434,.062],[side*.104,1.36,.103]],.033,orange,8);
+    for(let i=0;i<3;i++)for(let j=0;j<2;j++){
+      vest.box([.049*(i-1),1.237-.049*j,side*.132],[.049,.049,.012],(i+j)%2?cream:green);
+    }
+  }
+  vest.finish().children[0].material=runner.torso.material;
+  mountPrankster(T,runner);
+  const items={football:ball.finish(),notebook:book.finish(),shuttles:tube.finish(),coffee:cup.finish(),briefcase:caseHandle};
   for(const item of Object.values(items))item.visible=false;
   kit.dispose();
   return {people,items};

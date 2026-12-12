@@ -50,8 +50,8 @@ export const rideBoostPads=[
 
   // The Strip: Cumberland Avenue, where Davy chases the prankster. Three on
   // each carriageway; the wide westbound side takes two prints side by side.
-  ...[223,355.5,477].flatMap((station,i)=>[-3.2,3.2].map((offset,j)=>
-    strip('strip-west-'+(i+1)+(j?'b':'a'),'Cumberland Avenue westbound',way('w203196009'),station,offset,2.9))),
+  ...[223,355.5,477].flatMap((station,i)=>[-3,3].map((offset,j)=>
+    strip('strip-west-'+(i+1)+(j?'b':'a'),'Cumberland Avenue westbound',way('w203196009'),station,offset,3))),
   ...[141.5,263,396].map((station,i)=>strip('strip-east-'+(i+1),'Cumberland Avenue eastbound',way('w1073661104'),station,0,2.6)),
 
   // Fort Sanders, the Union and the academic walks.
@@ -97,7 +97,7 @@ export function boostCrossings(pads,heightAt){
       const forward=dx*p.ux+dz*p.uz;
       if(Math.abs(forward)<step*.5)continue;
       const at=-(rx*p.ux+rz*p.uz)/forward;
-      if(at<=0||at>1||Math.abs((rz+at*dz)*p.ux-(rx+at*dx)*p.uz)>p.halfWidth)continue;
+      if(at<=0||at>1||Math.abs((rz+at*dz)*p.ux-(rx+at*dx)*p.uz)>p.halfWidth+1e-6)continue;
       latched=p;
       return p;
     }

@@ -22,7 +22,9 @@ export function routeTurns(path,from=0) {
     if(!turn || Math.abs(turn.angle)<.65)continue;
     const broad=bend(path,at,21);
     if(!broad || Math.sign(turn.angle)*broad.angle<.49)continue;
-    candidates.push(turn);
+    // A divided street can turn 180° in two joints one median apart.
+    // Look through the crossing to label the whole manoeuvre.
+    candidates.push(Math.abs(broad.angle)>2.55 ? broad : turn);
   }
   const chosen=[];
   for(const turn of candidates.sort((a,b)=>Math.abs(b.angle)-Math.abs(a.angle))){

@@ -66,32 +66,42 @@ const unionToAyres = [...plazaToBridge,...hillWalk.slice(34)];
 // The clock starts when Davy receives the cup at the Union.
 export const coffeeHotSeconds = 90;
 // The Strip: the shop-side sidewalk of Cumberland Avenue, from Walgreens west
-// past The Half Barrel and D.P. Dough. The prankster rides it back and forth.
+// past The Half Barrel and D.P. Dough. Two scooters are parked by the shop.
 export const stripLine = [[-357.14,-226.6],[-370.96,-219.66],[-403.03,-204.82],[-444.03,-185.85],
   [-475.37,-171.34],[-476.64,-170.72],[-481.49,-168.33],[-484.13,-167.02],[-542.67,-139.36],
   [-557.29,-132.46],[-578.2,-122.74],[-587.35,-118.49],[-591.54,-116.54],[-599.07,-113.04],[-667.4,-80.78]];
 // The chase itself runs on the road: Cumberland Avenue's two carriageways make
 // a lap of The Strip. West on the shop side, a U-turn past 21st Street, back
 // east on the other side, and round again by Walgreens.
-const stripWest = [[-350.56,-223.97],[-355.09,-221.92],[-401.28,-200.81],[-442.31,-182.06],[-473.68,-167.73],
+// Start beside the shop-side kerb, then merge through the first boost.
+const stripWest = [[-350.56,-223.97],[-355.09,-221.92],[-402.51,-203.54],[-442.31,-182.06],[-473.68,-167.73],
   [-479.73,-164.82],[-542.22,-134.77],[-568.37,-122.45],[-585.53,-114.56],[-597.11,-109.24],[-609.69,-103.09],
   [-632.29,-92.5],[-665.58,-76.83],[-683.86,-68.21],[-691.91,-64.44],[-698.75,-61.3],[-711.99,-55.24],[-731.81,-45.97]];
 const stripEast = [[-726.5,-40.99],[-709.32,-48.81],[-695.85,-55.08],[-688.96,-58.29],[-683.89,-60.97],
   [-665.83,-69.05],[-629.19,-86.22],[-613.01,-93.79],[-594.16,-102.79],[-582.52,-108.26],[-565.1,-116.31],
   [-539.23,-128.25],[-525.83,-134.43],[-495.59,-148.62],[-476.38,-158.12],[-470.65,-161.07],[-438.35,-175.62],
   [-402.87,-192.33],[-395.22,-195.93],[-385.39,-200.5],[-360,-212.29],[-352.36,-215.83],[-347.72,-217.97]];
-export const stripLoop = [...stripWest, [-736.5,-43.6],[-737,-39.5],[-731.5,-38.6],
-  ...stripEast, [-342.5,-220.5],[-340.5,-224],[-344.5,-226.6]];
-// Where the professor waits, on the Walgreens kerb.
-const walgreens = [-357.14,-226.6];
-// He bolts the moment he spots Davy and rides flat out, a whisker under a
-// scooter's top speed: Davy gains on him steadily, and much faster off the
-// boost strips. The first two times Davy gets right on his tail he stamps the
-// deck and bursts away; the third time he is out of tricks. Fall well behind
-// and he eases off to taunt; lose him entirely and he goes back to cruising.
-// Speeds in m/s, distances in m, times in s.
-export const prankster = { loop: true, startAt: 40, cruise: 5, spot: 45, lose: 150,
-  slack: 7, flee: 12.5, sprint: 14.6, catchRadius: 2.4, escapes: 2, burst: 21.5, burstTime: 3, escapeGap: 7 };
+// Round the ends of the divided street with tangents matching both lanes.
+// The old three-point turns made the scooter snap sideways mid-corner.
+function hairpin(incoming, outgoing) {
+  const [a,b] = incoming.slice(-2), [c,d] = outgoing;
+  const handle = (p,q) => {
+    const k = 6 / Math.hypot(p[0]-q[0],p[1]-q[1]);
+    return p.map((v,i) => v + (v-q[i])*k);
+  };
+  const u = handle(b,a), v = handle(c,d);
+  return Array.from({length:15},(_,index) => {
+    const t = (index+1)/16, s = 1-t;
+    return b.map((x,i) => s*s*s*x + 3*s*s*t*u[i] + 3*s*t*t*v[i] + t*t*t*c[i]);
+  });
+}
+export const stripLoop = [...stripWest,...hairpin(stripWest,stripEast),...stripEast,...hairpin(stripEast,stripWest)];
+const walgreens = stripLine[0];
+// Stand by the first westbound boost. The approach and the chase share
+// an exact point, so both the rider and the directions wait for Davy.
+const approach = stripWest.slice(0,3);
+export const prankster = { route:stripLoop, startIndex:approach.length-1,
+  spot:51, sprint:13.6, bikePace:8.2, catchRadius:3.1 };
 
 export const deliveryDefinitions = [
   {
@@ -158,14 +168,17 @@ export const deliveryDefinitions = [
   },
   {
     id:'strip-chase',title:'Strip Chase',timed:false,startMode:'scooter',
-    description:'A prankster on a scooter grabbed the professor’s briefcase of graded midterms. Run him down on The Strip, then hand it back.',
-    start:hillWalk.at(-1),lookAt:stripLine[0],item:'briefcase',
-    pickup:{label:'Catch the prankster riding The Strip',marker:'chase',cleared:'You got the briefcase back!',person:'Prankster',
-      radius:prankster.catchRadius,chase:{route:stripLoop,...prankster},route:stripLoop},
-    handoff:{label:'Return the midterms to the professor on The Strip',interaction:'Hand back the midterms',
+    description:'Find the rider near Walgreens on Cumberland Avenue. Pull alongside on a bike or scooter to recover the stolen midterms, then bring them back.',
+    start:hillWalk.at(-1),lookAt:walgreens,item:'briefcase',
+    pickup:{label:'Find the rider near Walgreens',marker:'chase',cleared:'Got the briefcase!',person:'Prankster',
+      radius:prankster.catchRadius,chase:prankster,route:[walgreens,stripLine[1],approach.at(-1)],rideRoute:approach},
+    handoff:{label:'Return to the professor at Walgreens',interaction:'Hand back the midterms',
       cleared:'The professor has her midterms',person:'Professor',
       // Ride back east on the road, then pull in at the Walgreens kerb.
       roads:stripEast.slice(0,-2),
+      // When Davy grabs the bag westbound, turn back at the next junction
+      // at 19th, 20th or 21st rather than pointing straight behind him.
+      turnBack:{lane:stripWest,crossings:[4,6,9,14,17]},
       directions:[{at:stripEast[11], text:'Head east along Cumberland Avenue. She is waiting by Walgreens.'}],
       route:[[-360,-212.29],walgreens]},
   },

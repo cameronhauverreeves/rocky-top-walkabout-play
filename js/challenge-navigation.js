@@ -68,6 +68,7 @@ function buildGraph(riding, localRoads) {
   for (const challenge of challenges) {
     for (const step of challenge.steps) {
       addLine(step.route,true);
+      if (step.chase) addLine(step.chase.route,true);
       if (riding && step.rideRoute) addLine(step.rideRoute,true);
     }
   }
@@ -238,4 +239,20 @@ export function routeFromStation(path,at) {
     points.push([s.bx,s.bz]);
   }
   return points;
+}
+
+// Keep the return trip on the divided avenue. Leave time to coast down
+// from a boost before suggesting a U-turn, and accept an earlier turn too.
+export function returnFromChase(pose,turnBack,east) {
+  const west = makePath({points:turnBack.lane});
+  const near = nearestStation(west,pose.x,pose.z);
+  if (near.dist>8 || !Number.isFinite(pose.yaw)) return null;
+  const lane = west.segments.find(s=>s.start+s.length>=near.at);
+  if (-lane.ux*Math.sin(pose.yaw)-lane.uz*Math.cos(pose.yaw)<.4) return null;
+  const index = turnBack.crossings.find(i=>west.segments[i-1].start+west.segments[i-1].length>=near.at+42)
+    ?? turnBack.crossings.at(-1);
+  const outgoing = routeFromStation(makePath({points:west.points.slice(0,index+1)}),near.at);
+  const turn = west.points[index];
+  const back = nearestStation(east,...turn);
+  return [...outgoing,...routeFromStation(east,back.at)];
 }

@@ -33,6 +33,13 @@
 .challenge-readings {flex-wrap:wrap}
 #challenge-next {font-size:16px}
 #challenge-distance {white-space:nowrap}
+#challenge-hud:has(#chase-gap:not([hidden])) {width:256px}
+#chase-gap {position:relative;height:6px;margin:4px 5px 2px;border-radius:4px;background:#fbe7b92b;color:#ff9b35}
+#chase-gap.close {color:#ffe4a0}
+#chase-gap span {display:block;position:relative;width:calc(100% * var(--closing));height:100%;border-radius:4px;background:currentColor}
+#chase-gap span::after {content:'';position:absolute;right:-5px;top:-2px;width:10px;height:10px;box-shadow:0 0 0 2px #233d37;background:#fff1ce;border-radius:50%}
+#chase-gap::after {content:'';position:absolute;right:-4px;top:-3px;width:12px;height:12px;border-radius:2px;background:conic-gradient(#ffe7bd 25%,#ff801b 0 50%,#ffe7bd 0 75%,#ff801b 0) 0 0/8px 8px}
+@media (prefers-reduced-motion:no-preference) {#chase-gap span {transition:width .09s linear}}
 #challenge-bend:not([hidden]) {
   justify-self:start; display:flex; align-items:center; gap:6px; background:#ffac4e;
   color:#12312d; border-radius:3px; font:800 13px/1 var(--mono); padding:3px 7px 3px 5px;

@@ -78,11 +78,11 @@ const setup = {
   // The professor tells it first-hand; anyone else passes the news along.
   'strip-chase': speaker => speaker === 'PROFESSOR' ? [
     [null, '…Wait. WAIT. Where is my briefcase? Every graded midterm is in that briefcase!'],
-    [null, 'I set it on the bench for ONE second and a prankster on a scooter grabbed it. He’s riding laps up and down THE STRIP on Cumberland Avenue!'],
-    [null, 'You’ll never catch him in those boots. Grab a scooter, hit the BOOST STRIPS on Cumberland, pull up alongside him and snatch it back. I’ll be waiting by Walgreens!'],
+    [null, 'A student just sent me a picture. That kid on the scooter by Walgreens has it!'],
+    [null, 'Take a bike or scooter down Cumberland. Pull alongside him to grab it. I’ll meet you at Walgreens!'],
   ] : [
     [null, 'Oh! Did you hear? Some prankster on a scooter swiped the PROFESSOR’s briefcase of graded midterms.'],
-    [null, 'He’s riding laps up and down THE STRIP on Cumberland Avenue. Grab a scooter, hit the BOOST STRIPS, pull up alongside him and snatch it back!'],
+    [null, 'He’s near Walgreens on THE STRIP. Take a bike or scooter down Cumberland and pull alongside him to grab it.'],
     [null, 'She’s waiting by Walgreens. Probably composing a very strongly worded email.'],
   ],
   'smokeys-sprint': [
@@ -102,19 +102,6 @@ const flightLines = (speaker, touch) => [
   touch ? [null, 'Tap FLY to take off. Push the STICK to steer, hold CLIMB to go up, DIVE to come down, and tap LAND when you’re done.']
     : [null, 'Press F to take off. Arrow keys or WASD steer, hold SHIFT for extra speed, SPACE to climb, Q to dive, and press F again to land.'],
 ];
-
-// Lines for the middle of an errand: catching the prankster on The Strip.
-const caught = {
-  'strip-chase': [
-    ['PRANKSTER', 'Okay, OKAY! I’m pulling over! Nobody said the guy in the hat could ride like that.'],
-    ['PRANKSTER', 'I thought it was a pizza box. Who carries MIDTERMS around on game day?'],
-    ['PRANKSTER', 'Tell the professor I’m sorry. And maybe… leave my name out of it. I’m in her nine a.m.'],
-    [null, 'Davy got the BRIEFCASE back! Now get it to the professor.'],
-  ],
-};
-export function storyStep(event) {
-  return event.type === 'step' && event.step === 0 ? caught[event.id] ?? null : null;
-}
 
 export function storyTime(seconds) {
   const minutes = Math.floor(seconds / 60), rest = seconds - minutes * 60;

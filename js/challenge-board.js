@@ -1,6 +1,7 @@
 import { challenges, flightChallengeGoal } from './campus-challenges.js';
 import { makePath, along } from './campus-surfaces.js';
-import { createChallengeNavigation, nearestStation, routeFromStation } from './challenge-navigation.js';
+import { chaseTrail } from './strip-chase.js';
+import { createChallengeNavigation, nearestStation, routeFromStation, returnFromChase } from './challenge-navigation.js';
 import { heistSuggestion, medalTimes } from './campus-sidequests.js';
 import { challengeBadge, installCardStyles } from './challenge-cards.js';
 import { createChallengeScene } from './challenge-scenes.js';
@@ -162,7 +163,7 @@ export function createChallengeBoard(game, options, storage) {
     if (target.heist) return 'Start anywhere · 5 different scooters';
     let remaining=origin && Math.hypot(target.x-origin.x,target.z-origin.z);
     let label=index ? 'next stop' : target.interaction ? 'pickup' : 'start';
-    if (target.chase) return 'Moving target · Chase on Cumberland Avenue';
+    if (target.chase) return 'Bike or scooter · Walgreens on The Strip';
     let prefix=origin ? distanceText(remaining)+' from '+label+' · ' : '';
     if (origin && target.roads) {
       const roads=makePath({points:target.roads});
@@ -213,14 +214,14 @@ export function createChallengeBoard(game, options, storage) {
   }
 
   const approach = createChallengeNavigation(canStand);
-  let currentTarget, ridingRoute, chaseDirection, authored, roads, directions, route, lastSearch, paintFrom = 0;
+  let mapRoute, currentTarget, ridingRoute, chasing, authored, roads, directions, route, lastSearch, paintFrom = 0;
   function track(pose,mode) {
     const target = game.target;
     hud.hidden = !pose || !target;
     if (hud.hidden) {
       effects?.dispose();
       effects = null;
-      currentTarget = route = lastSearch = null; paintFrom = 0;
+      currentTarget = route = mapRoute = lastSearch = null; paintFrom = 0;
       return;
     }
     const challenge = find(game.active.id);
@@ -243,7 +244,7 @@ export function createChallengeBoard(game, options, storage) {
     }
     get('challenge-hud-title').textContent = challenge.title;
     get('challenge-hud-count').textContent = (game.active.step + 1) + '/' + challenge.steps.length;
-    get('challenge-next').textContent = target.label;
+    get('challenge-next').textContent = target.chasing ? 'Catch the rider' : target.label;
     const cargo = get('challenge-cargo');
     cargo.hidden = !target.item || target.marker === 'pickup' || target.marker === 'chase';
     if (!cargo.hidden) cargo.textContent = cargoNames[target.item];
@@ -251,13 +252,13 @@ export function createChallengeBoard(game, options, storage) {
     // Mounting a scooter next to the pickup must replace the approach that
     // was plotted on foot, even when the rider hasn't moved a single metre.
     const riding = (mode==='bike' || mode==='scooter') && !(challenge.foot && game.active.step);
-    const direction = target.chase?.dir ?? 1;
-    if (target !== currentTarget || ridingRoute !== riding || direction !== chaseDirection) {
+    const direct = Math.hypot(target.x-pose.x, target.z-pose.z);
+    if (target !== currentTarget || ridingRoute !== riding || target.chasing !== chasing) {
       currentTarget = target;
       ridingRoute = riding;
-      chaseDirection = direction;
+      chasing = target.chasing;
       const line = riding && target.rideRoute ? target.rideRoute : target.route;
-      authored = makePath({points:direction<0 ? line.slice().reverse() : line});
+      authored = makePath({points:line});
       roads = target.roads ? makePath({points:target.roads}) : null;
       directions = (target.directions ?? []).map(hint => ({
         at:nearestStation(authored,...hint.at).at, text:riding && hint.rideText || hint.text,
@@ -268,7 +269,25 @@ export function createChallengeBoard(game, options, storage) {
     const local = nearestStation(authored,...origin);
     // A detour or switching challenges can put a player anywhere in town. Find
     // a fresh approach on selection and when they stray from the current path.
-    if (!target.heist && (!lastSearch || ((!closest || closest.dist > 14) &&
+    const trail=chasing && direct<=95 ? chaseTrail(target) : null;
+    const onTrail=trail && nearestStation(trail,...origin);
+    const following=onTrail && onTrail.dist<=15;
+    if (following) {
+      route=trail;
+      closest=onTrail;
+      lastSearch=null;
+    } else if (chasing) {
+      // After a detour, route to the nearest actual street node, then
+      // continue along this lane to the waiting rider.
+      const path=target.path, station=target.station%path.length;
+      const join=path.segments.find(s=>s.start+s.length>=station);
+      if (lastSearch?.join!==join || ((!closest || closest.dist>14) && Math.hypot(pose.x-lastSearch.x,pose.z-lastSearch.z)>8)) {
+        const points=approach(origin,{route:[[join.ax,join.az]]},false,mode);
+        lastSearch={join,points,x:pose.x,z:pose.z};
+      }
+      route=lastSearch.points.length ? makePath({points:[...lastSearch.points,[target.x,target.z]]}) : null;
+      closest=route && nearestStation(route,...origin);
+    } else if (!target.heist && (!lastSearch || ((!closest || closest.dist > 14) &&
         Math.hypot(origin[0]-lastSearch[0],origin[1]-lastSearch[1]) > 8))) {
       lastSearch=origin;
       const onCourse = sprint && !startLine;
@@ -280,11 +299,12 @@ export function createChallengeBoard(game, options, storage) {
         points = onCourse ? target.route : routeFromStation(authored,local.at);
       } else if (onRoads && onRoads.dist < (launch ? 70 : 14)) {
         // A suggested ride by road, past the boost strips, then the usual way in.
-        const ride = routeFromStation(roads,onRoads.at);
+        const turnaround = riding && target.turnBack && returnFromChase(pose,target.turnBack,roads);
+        const ride = turnaround || routeFromStation(roads,onRoads.at);
         points = [origin,...ride,...target.route];
         // The Commons crossing is the first real turn, unlike incidental
         // connectors from an arbitrary spawn point to a nearby street.
-        if (!launch) paintFrom = onRoads.dist;
+        if (!launch && !turnaround) paintFrom = onRoads.dist;
       } else {
         points = approach(origin,target,startLine,riding ? mode : 'walk');
       }
@@ -292,7 +312,9 @@ export function createChallengeBoard(game, options, storage) {
       closest = route && nearestStation(route,...origin);
     }
 
-    const direct = Math.hypot(target.x-pose.x, target.z-pose.z);
+    // The map only needs the part ahead. Arrow spacing on the pavement
+    // uses the longer, anchored path so it never slides under the wheels.
+    mapRoute=chasing && closest ? routeFromStation(route,closest.at) : route?.points;
     const hint = local?.dist < 13 && directions.findLast(hint => hint.at <= local.at + 2);
     let text = hint?.text ?? '';
     if (startLine) {
@@ -309,27 +331,36 @@ export function createChallengeBoard(game, options, storage) {
       : 'Any new scooter counts. Steal one for a 6s bonus.';
     if (game.active.step && challenge.id==='floor-lava') text='Stay off the grass. Jump over any gaps.';
     if (game.active.step && challenge.id==='seal-curse') text='The exams are '+Math.ceil(game.active.curse?.gap??27)+' m behind you. Keep moving!';
+    const meter=get('chase-gap');
+    meter.hidden=!chasing || !riding;
+    if (!meter.hidden) {
+      meter.style.setProperty('--closing',Math.max(0,Math.min(1,(60-direct)/(60-target.radius))));
+      meter.classList.toggle('close',target.reachable);
+    }
+    if (target.chase) {
+      if (!riding) text=chasing ? 'Grab a ride to get back in the chase.' : 'Pick up a bike or scooter. He’ll wait for you.';
+      else if (!chasing) text='Ride toward the briefcase to start.';
+      else if (target.resuming) text='Start riding to resume the chase.';
+      else if (direct>60 && target.speed<4) text='He’s slowed down. Follow the pin.';
+      else if (target.reachable) text='Pull alongside for the grab!';
+      else text=direct>48 ? 'Hit a boost to close the gap.' : 'Ride alongside to take the case.';
+    }
+    if (target.turnBack && riding && direct<42) text='Slow down and pull over by the professor.';
     const landing = mode === 'fly' && direct < 18;
     if (landing) text = 'Land to reach the marker on the ground.';
     const turn = get('challenge-turn');
-    turn.hidden = !text || (!target.heist && !needFoot && !startLine && !landing && direct < target.radius + 1);
+    turn.hidden = !text || (!target.chase && !target.heist && !needFoot && !startLine && !landing && direct < target.radius + 1);
     if (!turn.hidden) turn.textContent = text;
     let aim = target, remaining = direct;
-    // Close to a moving target, point straight at him rather than along a path.
-    const onHisTail = target.chase && direct < 70;
-    if (onHisTail) {
-      turn.hidden = false;
-      turn.textContent = mode !== 'bike' && mode !== 'scooter'
-        ? 'You’ll never catch him on foot. Grab a scooter!'
-        : direct < 10 ? 'Almost! Pull up right alongside him and grab it.'
-        : 'He’s getting away! Hit the boost strips to close the gap.';
-    } else if (closest && direct > target.radius && route.length > .01) {
+    // Inside a block, give the distance to the actual rider. Following
+    // the old approach distance here could send Davy back to the shop.
+    if (!following && closest && direct > target.radius && route.length > .01) {
       aim = along(route, closest.at + (closest.dist > 8 ? 0 : 4));
       remaining = closest.dist + route.length - closest.at;
     }
     const angle = pose.yaw - Math.atan2(pose.x-aim.x, pose.z-aim.z);
     get('challenge-bearing').style.transform = 'rotate(' + angle + 'rad)';
-    get('challenge-distance').textContent = Math.round(remaining) + ' m';
+    get('challenge-distance').textContent = Math.round(remaining) + (following ? ' m gap' : ' m');
     const timer = get('challenge-clock');
     timer.hidden = !challenge.timed && !game.active.step && !game.active.elapsed;
     const left = challenge.limit && Math.max(0,challenge.limit+(game.active.bonus??0)-game.active.elapsed);
@@ -369,5 +400,5 @@ export function createChallengeBoard(game, options, storage) {
     else get('challenges-button').click();
   });
   return { dialog, prepare, track, animate, capture, receipt, dismissReceipt,
-    get route() { return route?.points; }, get paintFrom() { return paintFrom; } };
+    get mapRoute() { return mapRoute; }, get route() { return route?.points; }, get paintFrom() { return paintFrom; } };
 }

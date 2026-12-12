@@ -136,7 +136,7 @@ export function createGoalBeacon(T, scene) {
     if (!target || !Number.isFinite(y)) { beacon.visible = false; return; }
     const distance = Math.hypot(target.x - pose.x, target.z - pose.z);
     // Fades out as Davy arrives, so the marker itself takes over up close.
-    const show = Math.max(0, Math.min(1, (distance - 14) / 26));
+    const show = Math.max(0, Math.min(1, target.chase ? (distance - 50) / 15 : (distance - 14) / 26));
     beacon.visible = show > 0;
     if (!beacon.visible) return;
     beacon.position.set(target.x, y, target.z);

@@ -30,7 +30,7 @@ import {createRideStyle} from './ride-style.js';
 import {createStudentCard} from './student-card.js';
 import {decorateCommons} from './commons-crossing.js';
 import {createHideaways} from './hideaways.js';
-import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,storyStep,nextStoryChallenge} from './campus-story.js';
+import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,nextStoryChallenge} from './campus-story.js';
 import {turnInstruction} from './route-turns.js';
 import {quarryRaceApproach} from './challenge-navigation.js';
 import {routeProgress,createGuideArrows,createGoalBeacon,createWrongWayWatch,wrongWayLines} from './guide-arrows.js';
@@ -524,9 +524,12 @@ function renderFrame(dt = 0) {
     camera.updateProjectionMatrix();
   }
   if (active) {
+    const runner = challengeRunning && riding && challengeGame.target;
+    const chasing = !!runner?.chase && !cameraPrefs.freeLook && !reducedMotion.matches &&
+      Math.hypot(runner.x-player.x,runner.z-player.z)<75;
     const clearance = followCamera.update({x:player.x,z:player.z,floorY:flying?flight.state.y:eyeFloor,yaw:player.yaw,
       pitch:player.pitch,riding,flying,dt,speed:flying?flight.state.speed:traveler.motion.speed,
-      ground:cameraGround,
+      ground:cameraGround,chasing,
       bank:flying&&!reducedMotion.matches?flight.state.bank:0});
     showTraveler = clearance > .55 && !extras?.onBus;
     if (extras?.onBus) extras.camera(camera);
@@ -1345,7 +1348,7 @@ function syncChallengeTravel() {
 
 function refreshMaps() {
   const objective = challengeRunning ? challengeGame.target : null;
-  const route=objective ? challengeBoard.route : (trailDestination ? regionalArrows : guided?.points);
+  const route=objective ? challengeBoard.mapRoute : (trailDestination ? regionalArrows : guided?.points);
   const regional=!district&&Boolean(trailDestination||player.x>1100||player.z>800);
   if(regional!==Boolean(fullMapView.regional)){
     fullMapView.regional=regional;
@@ -1447,7 +1450,7 @@ function drawChallengeMarker(now) {
     markerTarget = target;
     markerY = target && (target.y ?? campus.surfaceHeight(target.x, target.z));
   } else if (target?.chase || target?.heist) markerY = campus.surfaceHeight(target.x, target.z, markerY);
-  challengeMarker.update(target, markerY, now / 1000, reducedMotion.matches);
+  challengeMarker.update(target, markerY, now / 1000, reducedMotion.matches, player);
 }
 
 function dismissDelivery() {
@@ -1505,15 +1508,11 @@ function handleChallengeEvent(event, completedTarget) {
     pauseChallenge();
     tellStory(event);
   } else {
-    announce(event.label);
-    // Caught mid-errand: the prankster has a word before Davy rides on.
-    const caught = storyStep(event);
-    if (caught) {
-      lastChallengeTick=undefined;
-      releaseControls();
-      traveler.motion.speed = 0;
-      story.open(caught,{reducedMotion:reducedMotion.matches,onClose:()=>canvas.focus({preventScroll:true})});
-    }
+    // Keep steering through the grab, even at boost speed. Save the
+    // conversation for the professor once Davy is off the road.
+    if (event.type==='step' && completedTarget?.chase) {
+      styleRun.award('snatch','Midterms recovered',250);
+    } else announce(event.label);
     drawChallengeMarker(performance.now());
     challengeBoard.track(player,travelMode());
     rememberJourney();
@@ -1671,7 +1670,9 @@ function updateChallenge(now, frameDt) {
   handleChallengeEvent(challengeGame.update({x:player.x,z:player.z,y:player.floorY,
     mode:flying?'fly':riding?rideType:'walk',dt,frameDt,
     rideId:riding && rideType==='scooter'?sharedRides.held?.id:null,
-    grounded:player.fallSpeed==null,
+    grounded:player.fallSpeed==null && (!chased?.chase || (!traveler.recovering && !extras?.onBus)),
+    heading:traveler.motion.yaw,speed:traveler.motion.speed,
+    targetHeight:chased?.chase && markerTarget===chased ? markerY : undefined,
     surface:challengeGame.active?.id==='floor-lava'?campus.bikeSurface(player.x,player.z,player.floorY):null}), chased);
   if (!challengeRunning) return;
   drawChallengeMarker(now);
@@ -1690,7 +1691,7 @@ function rememberJourney(){
   lastBookmark=performance.now();
   if(!challengeRunning||district||!campus||hideaways?.inside||extras?.onBus||player.fallSpeed!=null)return;
   const {x,z,floorY,yaw,pitch,altitude}=player;
-  if(challengeGame.active?.step)challengeGame.save();
+  if(challengeGame.active?.step || challengeGame.target?.chasing)challengeGame.save();
   writeBookmark(challengeStorage,challengeGame.active,{x,z,floorY,yaw,pitch,altitude,
     heading:flying?flight.state.yaw:traveler.motion.yaw,mode:travelMode(),rideId:riding?sharedRides.held?.id:null});
 }
