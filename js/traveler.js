@@ -459,5 +459,5 @@ export function createTraveler(T, scene, campus, groundContactY) {
       trails.update(flight,dt);
     } else trails.clear();
   }
-  return {motion, avatar:person.group, scooterModel:scooter.group, reset, stop, walk, boost, stumble, clip, knockdown, crashRoll, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
+  return {root, motion, avatar:person.group, scooterModel:scooter.group, reset, stop, walk, boost, stumble, clip, knockdown, crashRoll, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
 }

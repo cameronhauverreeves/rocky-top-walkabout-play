@@ -1,8 +1,9 @@
 import { challenges, flightChallengeGoal } from './campus-challenges.js';
 import { makePath, along } from './campus-surfaces.js';
+import { storyTime as clock } from './campus-story.js';
 import { chaseTrail } from './strip-chase.js';
 import { createChallengeNavigation, nearestStation, onStartGrid, routeFromStation, returnFromChase } from './challenge-navigation.js';
-import { heistSuggestion, medalTimes } from './campus-sidequests.js';
+import { parkedRideApproach, heistSuggestion, medalTimes } from './campus-sidequests.js';
 import { challengeBadge, installCardStyles } from './challenge-cards.js';
 import { createChallengeScene } from './challenge-scenes.js';
 
@@ -15,11 +16,6 @@ const photos = {
   'hot-coffee': './assets/challenge-hot-coffee.webp',
   'strip-chase': './assets/challenge-strip-chase.webp',
 };
-
-function clock(seconds) {
-  const tenths = Math.round(seconds * 10);
-  return Math.floor(tenths / 600) + ':' + String(Math.floor(tenths / 10) % 60).padStart(2, '0') + '.' + tenths % 10;
-}
 
 const cargoNames = { football:'Game ball', notebook:'Field notebook', shuttles:'Shuttlecocks', coffee:'Hot coffee', briefcase:'Graded midterms' };
 const deliveryReplies = {
@@ -48,8 +44,6 @@ export function createChallengeBoard(game, options, storage) {
   const groups = new Map();
   const find = id => challenges.find(challenge => challenge.id === id);
 
-  // Capture only the 3D view. Each stamp is a photograph from this player's
-  // own camera, framed on the landscape paper even on a portrait phone.
   const prints = new Map();
   for (const id of Object.keys(postcardNames)) {
     try {
@@ -69,10 +63,9 @@ export function createChallengeBoard(game, options, storage) {
     const photo = document.createElement('canvas');
     photo.width = 480;
     photo.height = 300;
-    const scale = Math.max(photo.width / sceneCanvas.width, photo.height / sceneCanvas.height);
-    const w = sceneCanvas.width * scale, h = sceneCanvas.height * scale;
     try {
-      photo.getContext('2d').drawImage(sceneCanvas, (480-w)/2, (300-h)/2, w, h);
+      // Restore the stamp camera’s 8:5 aspect from any screen shape.
+      photo.getContext('2d').drawImage(sceneCanvas, 0, 0, photo.width, photo.height);
       const url = photo.toDataURL('image/jpeg', .79);
       prints.set(id, url);
       try { storage?.setItem(printKey + id, url); } catch {}
@@ -94,7 +87,10 @@ export function createChallengeBoard(game, options, storage) {
       list.append(figure);
     }
     get('postcard-count').textContent = prints.size + ' / 3';
-    if (result?.id === 'hilltop-postcards') album.open = true;
+    // Show the third stamp immediately along with the other two.
+    const finished = result?.id === 'hilltop-postcards';
+    (finished ? resultBox : get('challenge-list')).after(album);
+    album.open = finished;
   }
 
   function createCard(challenge) {
@@ -176,7 +172,7 @@ export function createChallengeBoard(game, options, storage) {
     }
     if (index) return prefix+'Step '+(index+1)+' of '+c.steps.length;
     const length=c.steps.slice(1).reduce((total,step)=>total+makePath({points:step.route}).length,0);
-    if (c.id==='late-for-class') return 'Start at Quarry Trail · About 4.1 km to class';
+    if (c.id==='late-for-class') return 'Start at Quarry Trail · About 4.3 km by scooter';
     return prefix+distanceText(length)+(target.interaction?' delivery':target.inspect?' photo walk':' course');
   }
 
@@ -216,14 +212,14 @@ export function createChallengeBoard(game, options, storage) {
   }
 
   const approach = createChallengeNavigation(canStand);
-  let mapRoute, currentTarget, ridingRoute, chasing, authored, roads, directions, route, lastSearch, paintFrom = 0;
+  let chasePickup, mapRoute, currentTarget, ridingRoute, chasing, authored, roads, directions, route, lastSearch, paintFrom = 0;
   function track(pose,mode) {
     const target = game.target;
     hud.hidden = !pose || !target;
     if (hud.hidden) {
       effects?.dispose();
       effects = null;
-      currentTarget = route = mapRoute = lastSearch = null; paintFrom = 0;
+      chasePickup = currentTarget = route = mapRoute = lastSearch = null; paintFrom = 0;
       return;
     }
     const challenge = find(game.active.id);
@@ -235,18 +231,40 @@ export function createChallengeBoard(game, options, storage) {
     const sprint = challenge.id === 'smokeys-sprint';
     const startLine = sprint && game.active.step === 0;
     const origin = [pose.x,pose.z];
+    // On foot, end at an available rental by the shop. Keep the actual
+    // prankster in his lane, ready to take off as soon as Davy rides up.
+    const oldPickup=chasePickup;
+    let byShop=false;
+    chasePickup=null;
+    if (target.chase && !target.chasing && mode==='walk') {
+      const [shopX,shopZ]=target.route[0];
+      const parked=rides?.()??[];
+      chasePickup=parked.find(r=>Math.hypot(r.x-shopX,r.z-shopZ)<14) ?? null;
+      byShop=!!chasePickup;
+      // Both rentals can have been taken on a previous playthrough.
+      // In that case, pick up a ride locally before heading to the Strip.
+      if (!byShop) {
+        const gap=r=>Math.hypot(r.x-pose.x,r.z-pose.z);
+        for (const ride of parked) {
+          if (!chasePickup || gap(ride)<gap(chasePickup)) chasePickup=ride;
+        }
+      }
+    }
+    let scooter;
     if (target.heist) {
       if (mode!=='scooter') game.active.held=null;
       const moving=riders?.()??[];
       game.active.occupied=new Set(moving.map(r=>r.id));
-      const suggestion=heistSuggestion(game.active,pose,[...(rides?.()??[]),...moving]);
-      target.x=suggestion?.x??pose.x;
-      target.z=suggestion?.z??pose.z;
-      target.label=suggestion?.occupied?'Steal a student’s scooter':game.active.step?'Swap to a fresh scooter':'Grab your first scooter';
+      scooter=heistSuggestion(game.active,pose,[...(rides?.()??[]),...moving]);
+      target.x=scooter?.x??pose.x;
+      target.z=scooter?.z??pose.z;
+      target.label=scooter?.occupied?'Steal a student’s scooter':game.active.step?'Swap to a fresh scooter':'Grab your first scooter';
     }
     get('challenge-hud-title').textContent = challenge.title;
-    get('challenge-hud-count').textContent = (game.active.step + 1) + '/' + challenge.steps.length;
-    get('challenge-next').textContent = target.chasing ? 'Catch the rider' : target.label;
+    const progress=target.heist ? game.active.step : game.active.step + 1;
+    get('challenge-hud-count').textContent = progress + '/' + challenge.steps.length;
+    get('challenge-next').textContent = chasePickup ? 'Grab a '+chasePickup.kind+(byShop ? ' by Walgreens' : ' for the chase') :
+      target.chasing ? 'Catch the rider' : target.label;
     const cargo = get('challenge-cargo');
     cargo.hidden = !target.item || target.marker === 'pickup' || target.marker === 'chase';
     if (!cargo.hidden) cargo.textContent = cargoNames[target.item];
@@ -254,8 +272,9 @@ export function createChallengeBoard(game, options, storage) {
     // Mounting a scooter next to the pickup must replace the approach that
     // was plotted on foot, even when the rider hasn't moved a single metre.
     const riding = (mode==='bike' || mode==='scooter') && !(challenge.foot && game.active.step);
-    const direct = Math.hypot(target.x-pose.x, target.z-pose.z);
-    if (target !== currentTarget || ridingRoute !== riding || target.chasing !== chasing) {
+    const goal = chasePickup ?? target;
+    const direct = Math.hypot(goal.x-pose.x, goal.z-pose.z);
+    if (oldPickup !== chasePickup || target !== currentTarget || ridingRoute !== riding || target.chasing !== chasing) {
       currentTarget = target;
       ridingRoute = riding;
       chasing = target.chasing;
@@ -293,8 +312,21 @@ export function createChallengeBoard(game, options, storage) {
       }
       route=lastSearch.points.length ? makePath({points:[...lastSearch.points,[target.x,target.z]]}) : null;
       closest=route && nearestStation(route,...origin);
-    } else if (!target.heist && (!lastSearch || ((!closest || closest.dist > 14) &&
-        Math.hypot(origin[0]-lastSearch[0],origin[1]-lastSearch[1]) > 8))) {
+    } else if (target.heist || chasePickup) {
+      const pickup=chasePickup ?? scooter;
+      // Follow a rider directly. Keep a parked scooter's route fixed until
+      // a new one is closer or we deviate from the suggested path.
+      if (!pickup || pickup.occupied || direct<3.2) {
+        route=closest=lastSearch=null;
+      } else if (lastSearch?.id!==pickup.id || ((!closest || closest.dist>14) &&
+          Math.hypot(pose.x-lastSearch.x,pose.z-lastSearch.z)>8)) {
+        const points=parkedRideApproach(origin,pickup,mode,approach,canStand);
+        lastSearch={id:pickup.id,x:pose.x,z:pose.z};
+        route=points.length ? makePath({points}) : null;
+        closest=route && nearestStation(route,...origin);
+      }
+    } else if (!lastSearch || ((!closest || closest.dist > 14) &&
+        Math.hypot(origin[0]-lastSearch[0],origin[1]-lastSearch[1]) > 8)) {
       lastSearch=origin;
       const onCourse = sprint && !startLine;
       let points;
@@ -336,11 +368,27 @@ export function createChallengeBoard(game, options, storage) {
     }
     const needFoot = challenge.foot && mode!=='walk';
     if (needFoot) text='Get off and sprint through Gate 21 on foot.';
-    if (target.heist) text=mode==='scooter' || mode==='bike'
-      ? 'Hop off near the marker to swap rides.'
-      : 'Any new scooter counts. Steal one for a 6s bonus.';
-    if (game.active.step && challenge.id==='floor-lava') text='Stay off the grass. Jump over any gaps.';
-    if (game.active.step && challenge.id==='seal-curse') text='The exams are '+Math.ceil(game.active.curse?.gap??27)+' m behind you. Keep moving!';
+    if (target.heist) {
+      const touch=options.touch?.();
+      const hopOff=touch?'Tap Get off':'Press E to hop off';
+      if (riding) text=direct<=4 ? hopOff+(touch?', then tap the ride prompt.':', then E again to swap.') : hopOff+' near the marker.';
+      else if (!game.active.step) text='Any new scooter starts the clock. Steal one for +6s.';
+      else text='Any unused scooter counts. A steal adds 6s.';
+    }
+    const sprintHint = options.touch?.() ? 'Push fully forward to sprint' : 'Hold Shift to sprint';
+    if (challenge.id==='storm-field' && !needFoot && game.active.step) text=sprintHint+' · Dodge the lime vests.';
+    if (challenge.id==='game-day-chaos' && mode==='walk' && !game.active.step && direct<60) {
+      text='Grab a ride at the start or sprint to the gate.';
+    }
+    if (challenge.id==='game-day-chaos' && mode==='walk' && game.active.step) text=sprintHint+' · Dodge the fans.';
+    if (game.active.step && challenge.id==='floor-lava') {
+      text = riding ? (options.touch?.() ? 'Tap Hop' : 'Tap J')+' to clear short patches of grass.' : 'Stick to the pavement. Grass costs a checkpoint.';
+    }
+    if (challenge.id==='seal-curse') {
+      if (game.active.leaveSeal) text='Step off the Seal and back on to retry.';
+      else if (game.active.step) text='Exams '+Math.ceil(game.active.curse.gap)+' m behind · '+(riding ? 'Keep moving!' : sprintHint);
+      else if (!riding && direct<40) text=sprintHint+' as you cross the Seal.';
+    }
     const meter=get('chase-gap');
     meter.hidden=!chasing || !riding;
     if (!meter.hidden) {
@@ -348,7 +396,8 @@ export function createChallengeBoard(game, options, storage) {
       meter.classList.toggle('close',target.reachable);
     }
     if (target.chase) {
-      if (!riding) text=chasing ? 'Grab a ride to get back in the chase.' : 'Pick up a bike or scooter. He’ll wait for you.';
+      if (chasePickup) text=byShop ? 'Ride toward the briefcase to start the chase.' : 'Then ride to Walgreens on Cumberland.';
+      else if (!riding) text=chasing ? 'Grab a ride to get back in the chase.' : 'Pick up a bike or scooter. He’ll wait for you.';
       else if (!chasing) text='Ride toward the briefcase to start.';
       else if (target.resuming) text='Start riding to resume the chase.';
       else if (direct>60 && target.speed<4) text='He’s slowed down. Follow the pin.';
@@ -359,9 +408,9 @@ export function createChallengeBoard(game, options, storage) {
     const landing = mode === 'fly' && direct < 18;
     if (landing) text = 'Land to reach the marker on the ground.';
     const turn = get('challenge-turn');
-    turn.hidden = !text || (!target.chase && !target.heist && !needFoot && !startLine && !missedStrip && !landing && direct < target.radius + 1);
+    turn.hidden = !text || (!target.chase && !target.heist && !game.active.leaveSeal && !needFoot && !startLine && !missedStrip && !landing && direct < target.radius + 1);
     if (!turn.hidden) turn.textContent = text;
-    let aim = target, remaining = direct;
+    let aim = goal, remaining = direct;
     // Inside a block, give the distance to the actual rider. Following
     // the old approach distance here could send Davy back to the shop.
     if (!following && closest && direct > target.radius && route.length > .01) {
@@ -410,5 +459,6 @@ export function createChallengeBoard(game, options, storage) {
     else get('challenges-button').click();
   });
   return { dialog, prepare, track, animate, capture, receipt, dismissReceipt,
+    get chasePickup() { return chasePickup; },
     get mapRoute() { return mapRoute; }, get route() { return route?.points; }, get paintFrom() { return paintFrom; } };
 }

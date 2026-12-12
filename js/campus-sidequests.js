@@ -3,12 +3,16 @@
 import { deliveryDefinitions } from './campus-deliveries.js';
 import { gate21Point, stadiumEntrySurface } from './neyland-entry.js';
 import { neylandApproach } from './neyland-walk.js';
+import { sealCenter as seal } from './seal-plaza.js';
 import { hillWalk } from './walk-route.js';
 import { trailPoints } from './quarry-connection.js';
+import { campusWays } from './campus-ways.js';
 
-const seal = [80.35,-104.68];
 const robinson = deliveryDefinitions.find(d => d.id === 'game-ball').handoff.route;
 const field = [451.205,-109.995];
+// About 70 seconds of uninterrupted running. Leave room to mount the
+// Hodges bike, steer around the plaza and take a few four-second hits.
+const kickoff = 100;
 const slice = (line,first,last) => line.slice(first,last+1);
 const last = hillWalk.length-1;
 export const tagRadius=.89;
@@ -21,7 +25,7 @@ function gate(label,cleared,route,radius = 3.6,extras) {
 const activities = [
   {
     id:'scooter-heist', title:'The Great Scooter Heist', limit:90,
-    description:'Grab five different scooters in 90 seconds. Start anywhere. A steal from a passing student gives you 6 seconds back.',
+    description:'Grab five different scooters. Your first pickup starts the 90-second clock. Steal from a student for 6 extra seconds.',
     steps:Array.from({length:5},(_,i)=>gate(
       i ? 'Swap to another scooter' : 'Grab your first scooter',
       ['One down. Four to go!', 'Two scooters. Zero paperwork.', 'Three! Campus record in sight.', 'Four! One more ride.', 'Five scooters. Somebody call parking services.'][i],
@@ -38,7 +42,7 @@ const activities = [
   },
   {
     id:'floor-lava', title:'The Floor Is Lava',
-    description:'Cross campus from Robinson to the pedestrian bridge. Grass burns your last checkpoint. Stay on the pavement or jump the gaps.',
+    description:'Cross campus from Robinson to the pedestrian bridge. Grass burns your last checkpoint. Follow the pavement. On wheels, you can hop short gaps.',
     steps:[
       gate('Start outside Robinson Hall','Grass is lava! Stick to the paths.',slice(robinson,1,3)),
       gate('Follow Andy Holt toward HPER','First safe spot!',slice(robinson,3,24)),
@@ -47,10 +51,10 @@ const activities = [
     ]
   },
   {
-    id:'game-day-chaos', title:'Game Day Chaos', limit:75,
-    description:'Beat kickoff from Hodges to Gate 21. Weave through the fans in the plaza. Each bump costs 4 seconds.',
+    id:'game-day-chaos', title:'Game Day Chaos', limit:kickoff,
+    description:'Beat kickoff from Hodges to Gate 21. A bike helps. Each fan you hit costs 4 seconds.',
     steps:[
-      gate('Start on Ped Walkway at Hodges','75 seconds until kickoff!',[robinson[robinson.length-neylandApproach.length-2],neylandApproach[0]]),
+      gate('Start on Ped Walkway at Hodges',kickoff+' seconds until kickoff!',[robinson[robinson.length-neylandApproach.length-2],neylandApproach[0]]),
       gate('Pass the cheering section','It’s getting crowded.',slice(neylandApproach,0,20),4),
       gate('Cross at Phillip Fulmer Way','Gate 21 is just ahead!',slice(neylandApproach,20,45),4),
       gate('Make it to Gate 21','Just in time for kickoff!',neylandApproach.slice(45),5)
@@ -67,12 +71,12 @@ const activities = [
   },
   {
     id:'late-for-class', title:'Late for Class', limit:420,
-    description:'Seven minutes to ride over Henley Bridge to Ayres. For a shorter approach, open Map, visit Quarry Trail and tap “Late for Class”.',
+    description:'Race from Quarry Trail to Ayres in seven minutes. For a shorter approach, visit Quarry Trail from the map, grab a scooter and tap “Late for Class”. The clock starts on Cherokee Trail.',
     steps:[
       // After crossing from the property the northbound player passes this
       // point on the same road, 7 metres beyond the district boundary.
-      gate('Start at Quarry Trail on Cherokee Trail','Class starts in 7 minutes!', [trailPoints[142],trailPoints[141]],6),
-      gate('Follow the road over Henley Bridge','Downtown! Get to Ayres.',trailPoints.slice(0,142).reverse(),8),
+      gate('Find the start on Cherokee Trail','Class starts in 7 minutes!', [trailPoints[142],trailPoints[141]],6),
+      gate('Follow the road over Henley Bridge','Turn left at the end of the bridge!',trailPoints.slice(0,142).reverse(),8),
       // Stay between the rails all the way up the Hill steps. The crossing
       // with Circle Drive is on another level. Finish at Ayres' north walk.
       gate('Make it to Ayres before the bell','Made it before roll call!',[
@@ -94,8 +98,9 @@ export const medalTimes = {
   'game-ball':[105,180], 'lost-notebook':[14,27], 'birdie-duty':[47,95],
   'hot-coffee':[42,90], 'strip-chase':[55,115], 'smokeys-sprint':[16,24],
   'hilltop-postcards':[55,105], 'scooter-heist':[43,68], 'floor-lava':[85,165],
-  'game-day-chaos':[32,53], 'storm-field':[31,46], 'seal-curse':[45,78],
-  'late-for-class':[285,355]
+  'game-day-chaos':[45,70], 'storm-field':[31,46], 'seal-curse':[45,78],
+  // The 4.27 km scooter route includes several tight turns and the Hill climb.
+  'late-for-class':[340,380]
 };
 export function medalFor(id,time) {
   if (!Number.isFinite(time) || time<=0) return 'Bronze';
@@ -163,15 +168,17 @@ function checkCrowd(run,pose) {
   return event(run,id==='storm-field'?'Tagged! +6 seconds':'Foam finger to the face! +4 seconds');
 }
 
-// Pinned until the rider gets further away. A player may still grab any
-// unused scooter, even when it isn't the one with the guidance marker.
+// Reward a passing steal without sending players after a distant moving
+// target when a parked scooter is just as close. In pickup range, match E.
 export function heistSuggestion(run,origin,candidates) {
   let best,score=Infinity;
   for (const r of candidates) {
     if (r.kind!=='scooter' || run.taken?.includes(r.id) || run.held===r.id) continue;
     const distance=Math.hypot(r.x-origin.x,r.z-origin.z);
     const accessible=withinPickupRange(origin,r);
-    const cost=accessible ? distance-30 : distance-(r.id===run.suggested?9:0)-(r.occupied?10:0);
+    const moving=r.occupied ? Math.min(22,distance*.25-5) : 0;
+    const wrongLevel=distance<5 && Math.abs(origin.floorY-r.y)>1.15;
+    const cost=accessible ? distance-30 : distance+moving+(wrongLevel?25:0)-(r.id===run.suggested?6:0);
     if (cost<score) { best=r;score=cost; }
   }
   run.suggested=best?.id;
@@ -179,7 +186,52 @@ export function heistSuggestion(run,origin,candidates) {
 }
 function withinPickupRange(origin,ride) {
   return origin && ride && Math.hypot(ride.x-origin.x,ride.z-origin.z)<=(ride.occupied?4:3.2)
-    && !(Math.abs(origin.floorY-ride.y)>.8);
+    && !(Math.abs(origin.floorY-ride.y)>1.15);
+}
+
+// Parked scooters sit just off the path network. Route via a nearby path
+// node with a clear last stretch, never through the wall of a nearby building.
+export function parkedRideApproach(origin,ride,mode,approach,canStand=()=>true) {
+  const end=[ride.x,ride.z];
+  const nodes=new Map();
+  const radius=Math.min(40,Math.hypot(origin[0]-ride.x,origin[1]-ride.z)*.5);
+  for (const way of campusWays) {
+    if (!['footway','steps','path','pedestrian','cycleway','living_street'].includes(way.type)
+      || ['private','no'].includes(way.tags?.access) || way.tags?.indoor==='yes' || way.tags?.foot==='no') continue;
+    for (const point of way.points) {
+      const gap=Math.hypot(point[0]-ride.x,point[1]-ride.z);
+      if (gap<=radius) nodes.set(point.join(),{point,gap});
+    }
+  }
+  const distance=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  function visible(a,b) {
+    const steps=Math.max(1,Math.ceil(distance(a,b)/.5));
+    for (let i=1;i<=steps;i++) {
+      if (!canStand(a[0]+(b[0]-a[0])*i/steps,a[1]+(b[1]-a[1])*i/steps)) return false;
+    }
+    return true;
+  }
+  if (distance(origin,end)<18 && visible(origin,end)) return [origin,end];
+  // Some paths (including the one at Aquatic) are disconnected stubs.
+  // Try nearby alternatives, bounding the work when a rider is off-network.
+  const nearest=[...nodes.values()].sort((a,b)=>a.gap-b.gap);
+  for (const join of nearest.slice(0,5)) {
+    if (!visible(end,join.point)) continue;
+    const path=approach(origin,{route:[join.point]},false,mode);
+    if (!path.length) continue;
+    // At Andy Holt, the walking network sends you around a block just to
+    // reach the opposite sidewalk. Cross a short, clear gap instead.
+    let walked=0;
+    for (let i=1;i<path.length;i++) {
+      walked+=distance(path[i-1],path[i]);
+      const direct=distance(origin,path[i]);
+      if (direct<20 && walked>direct+25 && visible(origin,path[i])) {
+        return [origin,...path.slice(i),end];
+      }
+    }
+    return [...path,end];
+  }
+  return [];
 }
 
 const event = (run,label,type='challenge') => ({type,id:run.id,label});
@@ -196,6 +248,12 @@ export function playSidequest(challenge,run,pose,dt,advance) {
   if (mode==='fly' || foot && mode!=='walk')
     return run.step ? reset(run,foot?'Run the field on foot. Back to Gate 21!':'Stay on the ground. Try again!') : null;
   if (!run.step && grounded===false && !step.heist) return null;
+  // A failed run while stationary on the Seal must not restart every
+  // frame. Re-arm once Davy has stepped clear of the stone.
+  if (run.leaveSeal) {
+    if (Math.hypot(x-step.x,z-step.z) <= step.radius) return null;
+    delete run.leaveSeal;
+  }
   let penalty=null;
   if (run.step) {
     const prev=run.last;
@@ -247,7 +305,13 @@ export function playSidequest(challenge,run,pose,dt,advance) {
       if (curse.path.length>96) curse.path.shift();
       Object.assign(curse,{x,z,y});
     }
-    if(curse.gap<=0) return reset(run,'The exams got you! Break the curse at the Seal.');
+    if (curse.gap<=0) {
+      const start=steps[0];
+      const onSeal=Math.hypot(x-start.x,z-start.z)<=start.radius;
+      const loss=reset(run,onSeal ? 'Caught! Step off the Seal and back on to retry.' : 'Caught! Return to the Seal to retry.');
+      if (onSeal) run.leaveSeal=true;
+      return loss;
+    }
   }
   if (step.y!==undefined && Math.abs(y-step.y)>2) return penalty;
   if (Math.hypot(x-step.x,z-step.z)>step.radius) return penalty;

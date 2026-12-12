@@ -104,8 +104,9 @@ const flightLines = (speaker, touch) => [
 ];
 
 export function storyTime(seconds) {
-  const minutes = Math.floor(seconds / 60), rest = seconds - minutes * 60;
-  return minutes + ':' + rest.toFixed(1).padStart(4, '0');
+  // Round before splitting minutes so 59.96 displays as 1:00.0.
+  const tenths = Math.round(seconds * 10);
+  return Math.floor(tenths / 600) + ':' + String(Math.floor(tenths / 10) % 60).padStart(2, '0') + '.' + tenths % 10;
 }
 
 // The next errand in the story that Davy has never finished.

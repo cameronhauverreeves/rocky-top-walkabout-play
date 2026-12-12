@@ -749,6 +749,11 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 #postcard-album summary { cursor:pointer; padding:5px 0; font-weight:700; }
 #postcard-count { font:650 12px var(--mono); color:var(--muted); margin-left:4px; }
 #postcard-prints { display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); gap:8px; margin-top:8px; }
+/* On a phone, give the final print the width of the pair above it. */
+@media (max-width: 480px) {
+  #postcard-prints:has(:nth-child(3)) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #postcard-prints > :nth-child(3) { grid-column:1 / -1; }
+}
 .postcard-print { margin:0; padding:5px; background:#f3e7cb; color:#29463c; border-radius:2px; }
 .postcard-print img { display:block; width:100%; aspect-ratio:8/5; object-fit:cover; }
 .postcard-print figcaption { padding:5px 2px 1px; font:italic bold 15px/1.15 Georgia,serif; }

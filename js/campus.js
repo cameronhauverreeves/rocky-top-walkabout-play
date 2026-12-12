@@ -25,7 +25,7 @@ import { addDistrictFields } from './district-fields.js';
 import { createGroundFinish, detailGroundFinish } from './ground-finishes.js';
 import { addHodgesLawnEdge } from './hodges-lawn-edge.js';
 import { addHodgesMallPaving } from './lawn-coverage.js';
-import { addSealPlaza } from './seal-plaza.js';
+import { addSealPlaza, sealCenter } from './seal-plaza.js';
 import { addLawnLitter } from './lawn-litter.js';
 import { applyLawnMaterial } from './lawn-material.js';
 import { addLawnBlades } from './lawn-blades.js';
@@ -91,7 +91,7 @@ export const landmarks=[
     lookX:888,lookZ:-332,pitch:.03,inspectAt:[[884.79,-347.24],[598,56.26]]},
   named('hillsteps','The Hill steps',stepLine.points[6],lower,'The Hill'),
   named('pedbridge','Pedestrian bridge',bridgeLine.points[1],bridgeLine.points[0],'Student Union'),
-  {...named('seal','University Seal',[76.55,-101.30],[80.35,-104.68],'Johnson–Ward Pedestrian Walkway'),
+  {...named('seal','University Seal',sealCenter,[80.35,-104.68],'Johnson–Ward Pedestrian Walkway'),
     pitch:-.30},
   {...named('tailgate','Fulmer Way tailgate',[243.57,-158.09],[239.60,-155.33],'Phillip Fulmer Way'),
     pitch:-.09},

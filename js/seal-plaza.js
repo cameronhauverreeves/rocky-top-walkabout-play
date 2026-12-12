@@ -4,7 +4,8 @@
 // trustees' ERS meeting book, page 33. Its relief and granite are separate plates.
 import { inkRandom } from './printed-surfaces.js';
 
-const centerX=76.55, centerZ=-101.30;
+export const sealCenter = [76.55, -101.30];
+const [centerX, centerZ] = sealCenter;
 const forwardX=-.7443,forwardZ=.66785;
 const radius=2.12,collar=2.44,edge=7.18;
 const position=(across,along)=>[

@@ -1,4 +1,5 @@
 import { deliveryDefinitions } from './campus-deliveries.js';
+import { sealCenter as seal } from './seal-plaza.js';
 import { hillWalk } from './walk-route.js';
 import { campusWays } from './campus-ways.js';
 import { makePath, along } from './campus-surfaces.js';
@@ -11,7 +12,6 @@ function stop(label, cleared, route, extra = {}) {
   return { label, cleared, route, x, z, radius: 4, ...extra };
 }
 
-const seal = [80.35, -104.68];
 const cycleway = makePath(campusWays.find(way => way.id === 'w1474042886'));
 function trackPoint(station) {
   const { x, z } = along(cycleway, station);
@@ -54,12 +54,12 @@ export const challenges = [
   },
   {
     id: 'hilltop-postcards', title: 'Hilltop Postcards', timed: false, startMode: 'walk',
-    description: 'Frame and collect three campus postcards with Inspect on the climb from the university seal to Ayres Hall.',
+    description: 'Stamp a postcard at the University Seal, the pedestrian bridge and Ayres Hall. Collect all three in your album.',
     start: hillWalk[11], lookAt: seal,
     steps: [
-      stop('Inspect the University Seal', 'Seal postcard stamped', [hillWalk[11], seal], { inspect: 'seal', marker: 'postcard', radius: 14 }),
-      stop('Inspect the pedestrian bridge', 'Bridge postcard stamped', [seal, ...hillWalk.slice(12, 38)], { inspect: 'pedbridge', marker: 'postcard', radius: 14, y: 36.78 }),
-      stop('Inspect Ayres Hall', 'Ayres postcard stamped', hillWalk.slice(37), { inspect: 'ayres', marker: 'postcard', radius: 14 }),
+      stop('Stamp a postcard at the University Seal', 'Seal postcard stamped', [hillWalk[11], seal], { inspect: 'seal', marker: 'postcard', radius: 14 }),
+      stop('Stamp a postcard at the pedestrian bridge', 'Bridge postcard stamped', [seal, ...hillWalk.slice(12, 38)], { inspect: 'pedbridge', marker: 'postcard', radius: 14, y: 36.78 }),
+      stop('Stamp a postcard at Ayres Hall', 'Ayres postcard stamped', hillWalk.slice(37), { inspect: 'ayres', marker: 'postcard', radius: 14 }),
     ],
   },
   ...sidequests,
@@ -297,6 +297,10 @@ export function createChallenges(storage) {
     return canInspect(id, pose) ? advance() : null;
   }
   return { start, quit, checkpoint, interrupt, update, inspect, canInspect, interact, canInteract, record, save,
+    get prioritizeRide() {
+      const current = definition();
+      return !!(rider || (current?.timed && !current.foot));
+    },
     get pausedChase() { return !!state.chase && !rider; },
     get completedCount() { return completedCount(); },
     get flightUnlocked() { return completedCount() >= flightChallengeGoal; },

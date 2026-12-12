@@ -76,7 +76,7 @@ export function extendCampusTravel(T,scene,world){
     contact.add({a,dx,dz,ex,ez,det,by:b[1]-a[1],cy:c[1]-a[1]},Math.min(a[0],b[0],c[0]),Math.min(a[2],b[2],c[2]),Math.max(a[0],b[0],c[0]),Math.max(a[2],b[2],c[2]));
   }
   const lanes=[new T.Color('#a7a495'),new T.Color('#5e6362'),new T.Color('#adab9d')];
-  const bridgeEnd=trailSections.find(s=>s.name!=='Henley Bridge').start;
+  const approach=trailSections.find(s=>s.name!=='Henley Bridge');
   const paved=[];
   for(const s of trailSections){
     if(s.name==='Henley Bridge')continue;
@@ -84,11 +84,15 @@ export function extendCampusTravel(T,scene,world){
     for(let k=0;k<steps;k++)paved.push([s.a[0]+s.dx*k/steps,s.a[1]+s.dz*k/steps,s.start+s.len*k/steps,s.name]);
   }
   paved.push([...trailPoints.at(-1),length,'Cherokee Trail']);
+  // The riverwalk starts just beyond the slanted south abutment. Tuck the
+  // whole first row under the sidewalk so neither the mesh nor contact has a gap.
+  paved[0][0]-=.45*approach.dx/approach.len;
+  paved[0][1]-=.45*approach.dz/approach.len;
   let last;
   for(let i=0;i<paved.length;i++){
     const [x,z,at,name]=paved[i],a=paved[Math.max(0,i-1)],b=paved[Math.min(i+1,paved.length-1)];
     const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz)||1,width=name==='Henley riverfront walk'?1.65:4.25;
-    const blend=Math.min(1,Math.max(0,(at-bridgeEnd)/35));
+    const blend=Math.min(1,Math.max(0,(at-approach.start)/35));
     const row=[-width,-width+.65,width-.65,width].map(t=>{
       const px=x-t*dz/len,pz=z+t*dx/len;
       return [px,(1-blend)*henleyDeckY(x,z,true)+blend*(terrain(px,pz)+.28),pz];
