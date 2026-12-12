@@ -537,10 +537,11 @@ function renderFrame(dt = 0) {
   placeSunShadow(ground);
   let showTraveler = active;
   const flightView = active && flying;
+  const reveal = riding && !reducedMotion.matches && !cameraPrefs.freeLook ? traveler.takeover?.reveal||0 : 0;
   if ((!riding && !traveler.recovering) || reducedMotion.matches) rideFovKick = 0;
   else {
     const extra = active ? (traveler.recovering ? 6 : player.fallSpeed != null ? 4 : 0)
-      + 6*Math.min(1,(traveler.motion.boostTime || 0)/.6) + 2*Math.min(1,Math.abs(traveler.motion.speed)/16) : 0;
+      + 6*reveal + 6*Math.min(1,(traveler.motion.boostTime || 0)/.6) + 2*Math.min(1,Math.abs(traveler.motion.speed)/16) : 0;
     rideFovKick += (extra - rideFovKick) * -Math.expm1(-7 * dt);
     if (rideFovKick < .015) rideFovKick = 0;
   }
@@ -553,9 +554,10 @@ function renderFrame(dt = 0) {
     const runner = challengeRunning && riding && challengeGame.target;
     const chasing = !!runner?.chase && !cameraPrefs.freeLook && !reducedMotion.matches &&
       Math.hypot(runner.x-player.x,runner.z-player.z)<75;
+    const descent=riding && !cameraPrefs.freeLook && !reducedMotion.matches ? traveler.motion.stairFlow||0 : 0;
     const clearance = followCamera.update({x:player.x,z:player.z,floorY:flying?flight.state.y:eyeFloor,yaw:player.yaw,
-      pitch:player.pitch,riding,flying,dt,speed:flying?flight.state.speed:traveler.motion.speed,
-      ground:cameraGround,chasing,
+      pitch:player.pitch,descent,riding,flying,dt,speed:flying?flight.state.speed:traveler.motion.speed,
+      ground:cameraGround,chasing,takeover:reveal*(traveler.takeover?.side||0),
       bank:flying&&!reducedMotion.matches?flight.state.bank:0});
     showTraveler = clearance > .55 && !extras?.onBus;
     if (extras?.onBus) extras.camera(camera);
@@ -670,7 +672,20 @@ function riderCollision(event,now){
 }
 // Davy's own stunt beats: landing dust, a skidding ride, springing back up.
 function crashEvent(event){
-  if(event.type==='land'){
+  if(event.type==='snatch'){
+    fx?.impact(event,{strength:.55,kind:'takeover',word:'YOINK!',dx:event.dx,dz:event.dz,carry:'papers',sparks:true});
+    crashSound('thud',event,.32);
+    crashSound('whoosh',event,.25,{rate:1.25});
+  }else if(event.type==='protest'){
+    if (!story.showing && get('toast').hidden) {
+      const lines=event.bike ? ['“I’ve got class in five minutes!”','“That was my good bike!”','“At least lock it up!”']
+        : ['“Hey! I’m paying by the minute!”','“That’s still on my card!”','“My backpack has the charger!”'];
+      announce(lines[Math.floor(Math.random()*lines.length)]);
+    }
+  }else if(event.type==='flop'){
+    fx?.dust(event,.45,event.dx,event.dz);
+    crashSound('boing',event,.24);
+  }else if(event.type==='land'){
     fx?.dust(event,event.strength,event.dx,event.dz);
     fx?.kick(.25*event.strength);
     fx?.daze(traveler.daze);
@@ -746,6 +761,7 @@ function frame(now) {
         playerCollision(hit,now);
       }
     }
+    if(active)traveler.updateTakeover(dt,reducedMotion.matches);
     if(active)for(const event of traveler.events.splice(0))crashEvent(event);
     fx?.update(realDt);
     story.update(realDt);
@@ -1013,7 +1029,7 @@ function setTravelMode(mode, {heldId, target} = {}) {
   if (extras?.onBus) { announce('Exit the shuttle first'); return; }
   if (hideaways?.inside && mode!=='walk') { announce('Step outside first');return; }
   if (mode === 'fly' && !challengeGame.flightUnlocked) { showFlightProgress(); return; }
-  let pickup;
+  let pickup,takeoffPose;
   if (mode === 'bike' || mode === 'scooter') {
     const carried = sharedRides?.held;
     if (!(heldId && carried?.id === heldId && carried.kind === mode)) {
@@ -1031,7 +1047,10 @@ function setTravelMode(mode, {heldId, target} = {}) {
         return;
       }
       extras?.leave();
-      if(pickup.occupied)extras?.theft(pickup);
+      if(pickup.occupied){
+        extras?.theft(pickup);
+        if(pickup.takeover && !reducedMotion.matches)takeoffPose=pose;
+      }
       Object.assign(player,{x:pickup.x,z:pickup.z,floorY:pickup.y,yaw:pickup.yaw});
       eyeFloor = pickup.y;
       traveler.motion.yaw = pickup.yaw;
@@ -1088,9 +1107,10 @@ function setTravelMode(mode, {heldId, target} = {}) {
   if (riding) {
     traveler.reset(player.fallSpeed == null ? traveler.motion.yaw : heading);
     traveler.motion.speed = carriedSpeed;
+    if(takeoffPose)traveler.beginTakeover(takeoffPose,pickup);
     if (mode==='scooter') message = touchQuery.matches ? 'Push up to accelerate · Hold Brake to stop' : '↑ to accelerate · ← → to steer · ↓ to brake';
     else message = touchQuery.matches ? 'Push up to pedal · All the way to sprint' : '↑ to pedal · ← → to steer · ↓ to brake';
-    if (pickup?.occupied) message = (mode==='scooter' ? 'Scooter taken' : 'Bike taken') + ' · ' + message;
+    if (pickup?.occupied) message = takeoffPose ? '' : (mode==='scooter' ? 'Scooter taken' : 'Bike taken');
   } else traveler.stop();
   followCamera.reset();
   updateMode();

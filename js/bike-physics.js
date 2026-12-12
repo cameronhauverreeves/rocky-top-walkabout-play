@@ -12,6 +12,7 @@ const surfaces = {
   paved: {rolling:.10, roughDrag:0, cornering:5.9},
   loose: {rolling:.26, roughDrag:.010, cornering:4.1},
   grass: {rolling:.49, roughDrag:.021, cornering:3.7},
+  downhillSteps: {rolling:.16, roughDrag:.006, cornering:5.65},
   steps: {rolling:.86, roughDrag:.17, cornering:2.5},
 };
 const clamp = (x, min, max) => Math.max(min, Math.min(max, x));
@@ -28,6 +29,46 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
   let backHeld = false, backing = false;
   let boostedRunout = false;
 
+  // Count actual risers, including the custom stair meshes that report as
+  // paving. A single curb and a continuous downhill grade aren't tricks.
+  let descent=0, runout=0, risers=0;
+  function crossedRiser(player,x,z,y,distance,drop) {
+    if (drop<.065 || drop>.32) return false;
+    if (motion.surface==='steps') return true;
+    if (drop<=.69*distance) return false;
+    // A steep grassy bank can drop a riser's height at speed. The midpoint
+    // of an actual step sits on either tread, not halfway between them.
+    const mid=campus.surfaceHeight((player.x+x)*.5,(player.z+z)*.5,y);
+    return Math.abs(mid-y+drop*.5)>.32*drop;
+  }
+  function rollStairs(distance, drop, riser, h, brake) {
+    // The apron can sit one riser above the final tread (Union, the Hill).
+    const rolling=motion.speed>0 && distance>0 && drop>=-.3;
+    if (!rolling) descent=runout=risers=0;
+    else if (riser) {
+      descent+=drop;
+      risers++;
+      runout=0;
+    } else if (risers) {
+      runout+=distance;
+      // Join short landings crossed at speed into the same trick. Braking
+      // still wins on the last step and never triggers an unwanted lunge.
+      if (runout>clamp(motion.speed*.2,.85,3.1)) {
+        if (risers>=4 && descent>=.55 && motion.speed>3 && !brake) {
+          motion.tricks?.stairSurf?.(descent);
+          motion.boostTime=Math.max(motion.boostTime||0,descent>=2 ? .48 : .35);
+          boostedRunout=true;
+        }
+        descent=runout=risers=0;
+      }
+    }
+    const active=rolling && (risers>=2 || (motion.surface==='steps' && sinSlope<-.1));
+    const target=active ? clamp(motion.speed/5,0,1) : 0;
+    const flow=motion.stairFlow||0;
+    motion.stairFlow=flow+(target-flow)*-Math.expm1(-h*(active?9:5));
+    if(motion.stairFlow<.001)motion.stairFlow=0;
+  }
+
   function boost() {
     if (motion.speed <= 1) return;
     // A distinct kick at the paint, followed by a sustained push. Brushing the
@@ -43,7 +84,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     motion.boostTime = 0;
     boostedRunout = false;
     motion.bank = 0;
-    if(electric)motion.motorPower=0;
+    if(electric)motion.motorPower=motion.stairFlow=descent=runout=risers=0;
     sampledX = undefined;
   }
 
@@ -72,7 +113,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     sinSlope = rise * cosSlope;
   }
 
-  function nextSpeed(v, h, pedal, brake, sprint) {
+  function nextSpeed(v, h, pedal, brake, sprint, contact) {
     // A rider steadies a stopped bicycle with a foot. Reverse is a deliberate foot push.
     if (v === 0 && (brake > 0 || (pedal <= 0 && !backing))) return 0;
     const speed = Math.abs(v);
@@ -82,15 +123,16 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const power = electric ? 35 : sprint ? 9.2 : 4.9;
     const launch = electric ? 3.65 : sprint ? 3.7 : 3.15;
     const drive = backing ? -2.2 * clamp(1-speed/1.4,0,1) : Math.max(0,pedal)*Math.min(launch,power/Math.max(1,speed));
-    // The scooter's motor carries it up a hill or a flight of steps: it cancels
-    // most of the grade, and climbing treads rattle less than bouncing down them.
+    // The scooter motor offsets most of the grade on the way up.
     const climbing = electric && direction > 0 && sinSlope > .02 && !backing;
-    const onSteps = surface === surfaces.steps;
+    const onSteps = contact === surfaces.steps;
     const roughness = electric ? (climbing && onSteps ? .28 : 1.6) : 1;
-    const drag = (airDrag+surface.roughDrag*roughness)*speed*speed + surface.rolling*cosSlope*(climbing && onSteps ? .55 : 1);
+    const drag = (airDrag+contact.roughDrag*roughness)*speed*speed + contact.rolling*cosSlope*(climbing && onSteps ? .55 : 1);
     const hillAssist = climbing ? Math.max(0,pedal) * Math.min(6.5, gravity*sinSlope) * (onSteps ? .82 : .62) : 0;
-    const brakeGrip = surface === surfaces.paved ? 6.7 : Math.min(5.7,surface.cornering+1.35);
-    const braking = brake * Math.max(brakeGrip,gravity*Math.abs(sinSlope)+1.15);
+    const brakeGrip = contact === surfaces.paved ? 6.7 : Math.min(5.7,contact.cornering+1.35);
+    // Keep the stopping distance predictable when the next landing turns.
+    const braking = brake * (contact===surfaces.downhillSteps ?
+      6.7+gravity*Math.max(0,-sinSlope) : Math.max(brakeGrip,gravity*Math.abs(sinSlope)+1.15));
     // A rider can plant a foot to start on a steep verge in either direction.
     // Fade the assist by walking pace on the bike, jogging pace on the scooter.
     const uphill = Math.max(0, direction * gravity * sinSlope);
@@ -220,6 +262,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
         if(motion.boostTime>0)boostedRunout=true;
       }
       if (player.fallSpeed != null) {
+        if(electric)rollStairs(0,0,false,h,brake);
         tricks?.inAir(player,motion,h);
         // No tyre grip in midair. Carry the take-off velocity until a wheel
         // lands or the rider actually hits the side of an obstacle.
@@ -237,13 +280,18 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
         sampledX = undefined;
         continue;
       }
-      if (motion.surface==='steps') motion.boostTime=0;
-      const v = nextSpeed(motion.speed,h,pedal,brake,sprint);
+      // Roll over the nosings as a flight. A short level tread between two
+      // drops shouldn't switch the wheels back to high-resistance climbing.
+      const downhill=electric && !backing && motion.speed>=0 && sinSlope<=.02 &&
+        (surface===surfaces.steps || risers>=2);
+      const contact=downhill ? surfaces.downhillSteps : surface;
+      if (contact===surfaces.steps) motion.boostTime=0;
+      const v = nextSpeed(motion.speed,h,pedal,brake,sprint,contact);
       const speed = Math.abs(v);
       // Big handlebar angles for walking-speed U-turns; progressively wider arcs at speed.
       // Keep a boosted rider able to hold the course at the extra top speed.
       const boostGrip = boostedRunout ? 1 + .35*clamp((speed-14)/8,0,1) : 1;
-      const grip = surface.cornering*turningGrip*boostGrip*(1-.28*brake)*(1+1.42*(tricks?.scrub||0));
+      const grip = contact.cornering*turningGrip*boostGrip*(1-.28*brake)*(1+1.42*(tricks?.scrub||0));
       const steerLimit = Math.atan(wheelbase*grip / (speed*speed + wheelbase*grip/Math.tan(maxSteer)));
       const target = -turn*steerLimit;
       motion.steering += (target-motion.steering) * (1-Math.exp(-steeringResponse*h));
@@ -254,7 +302,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       }
       const curvature = clamp(Math.tan(motion.steering)/wheelbase, -grip/Math.max(.1,v*v), grip/Math.max(.1,v*v));
       const stride = (motion.speed+v)*.5*h;
-      const originX=player.x,originZ=player.z;
+      const originX=player.x,originZ=player.z,originY=player.floorY;
       const retained = stride === 0 ? 0 : advance(player,stride*cosSlope,curvature);
       motion.speed = retained ? v*retained : 0;
       if (!retained) motion.boostTime=0;
@@ -265,6 +313,10 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       const targetBank = retained ? clamp(Math.atan2(motion.speed*motion.speed*curvature,gravity),-.94,.94) : 0;
       motion.bank += (targetBank-motion.bank) * (1-Math.exp(-7*h));
       tricks?.afterRoll(player,motion,campus,originX,originZ,h);
+      if (electric && player.fallSpeed==null) {
+        const distance=stride*cosSlope*retained, drop=originY-player.floorY;
+        rollStairs(distance,drop,crossedRiser(player,originX,originZ,originY,distance,drop),h,brake);
+      }
       if (player.fallSpeed != null) {
         motion.speed *= cosSlope;
         advanceDrop(player,campus,h);

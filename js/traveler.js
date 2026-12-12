@@ -1,3 +1,4 @@
+import {createTakeover} from './ride-takeover.js';
 import {createCrockett} from './crockett.js';
 import {createBicycle} from './bicycle.js';
 import {createScooter,scooterRadius} from './e-scooter.js';
@@ -54,18 +55,53 @@ export function createTraveler(T, scene, campus, groundContactY) {
   // What the effects layer needs: landing dust, springs and stars over Davy.
   const events=[];
   const daze={kind:'davy',down:false,dazed:0,head:{x:0,y:0,z:0}};
+  let takeover=null;
+  function resetPose(){
+    person.group.position.set(0,0,0);
+    person.group.rotation.set(0,0,0);
+    person.cap.position.set(0,0,0);
+    person.cap.rotation.set(0,0,0);
+  }
+  function clearTakeover(){
+    if (!takeover) return;
+    takeover=null;
+    resetPose();
+  }
+  function beginTakeover(start,pickup){
+    clearImpact();
+    takeover=createTakeover(start,pickup);
+  }
+  function updateTakeover(dt,reducedMotion){
+    if(takeover && (reducedMotion || !takeover.advance(dt,events)))clearTakeover();
+  }
+  function poseTakeover(){
+    const {age,side,start,approach,check,vault,plant}=takeover;
+    if(age>=.74)return resetPose();
+    // Start at his actual footprints. Spring shoulder-first onto the moving
+    // frame, swing the trailing boot across and squash down over the grips.
+    const pos=person.group.position;
+    pos.set(start.x,start.floorY,start.z);
+    rig.worldToLocal(pos).multiplyScalar(approach);
+    pos.x-=side*(.49*check+.14*vault);
+    pos.y+=.26*vault+.09*check;
+    pos.z+=.11*check+.08*vault;
+    person.group.rotation.set(.08*check-.09*plant,angleDifference(motion.yaw,start.yaw)*approach-side*.27*check,
+      -side*(.29*check-.11*vault));
+    person.cap.position.y=.105*vault;
+    person.cap.rotation.z=side*.17*vault;
+    person.vault(takeover);
+  }
   function clearImpact(){
+    clearTakeover();
     if(tumble){
       tumble.vehicle.position.set(0,0,0);tumble.vehicle.rotation.set(0,0,0);
       tumble=null;daze.down=false;daze.dazed=0;
-      person.group.position.set(0,0,0);person.group.rotation.set(0,0,0);
-      person.cap.position.set(0,0,0);person.cap.rotation.set(0,0,0);
+      resetPose();
     }
     if(!impact)return;
     impact.vehicle.position.set(0,0,0);impact.vehicle.rotation.set(0,0,0);
     impact=null;
-    person.group.position.set(0,0,0);person.group.rotation.set(0,0,0);
-    person.cap.position.set(0,0,0);person.cap.rotation.set(0,0,0);
+    resetPose();
   }
   const windshield=new T.Vector3(),capRotation=new T.Quaternion(),windowTilt=new T.Quaternion();
   const carAngles=new T.Euler(0,0,0,'YXZ');
@@ -376,6 +412,8 @@ export function createTraveler(T, scene, campus, groundContactY) {
     const dropping=player.fallSpeed != null;
     const landed=lastDropping && !dropping;
     shade.visible=!dropping;
+    const rollingDown=scooting && !dropping && motion.stairFlow>0;
+    const rollDistance=rollingDown && lastX!==undefined ? Math.hypot(player.x-lastX,player.z-lastZ) : 0;
     const repositioned=lastX===undefined || lastVehicle!==vehicle || Math.hypot(player.x-lastX,player.z-lastZ)>1.5;
     if (player.x!==lastX || player.z!==lastZ || player.floorY!==lastFloor || vehicle!==lastVehicle || dropping!==lastDropping || (riding && (motion.yaw!==lastYaw || motion.steering!==lastSteering || motion.bank!==lastBank))) {
       pitch = 0;
@@ -409,19 +447,24 @@ export function createTraveler(T, scene, campus, groundContactY) {
       lastDropping=dropping;
     }
     if (riding) {
-      motion.slope = pitch;
+      motion.slope = rollingDown && !repositioned ? motion.slope+(pitch-motion.slope)*blend(15,dt) : pitch;
       lean = motion.bank;
     } else {
       motion.slope = lean = 0;
     }
     // Let the hips rise between successive treads while each boot rests on its
     // own tread. Teleports and mode changes immediately use their new floor.
-    bodyFloor = repositioned || riding || dropping || landed || !dt ? displayedFloor : bodyFloor+(displayedFloor-bodyFloor)*blend(18,dt);
+    if (rollingDown && !repositioned) {
+      // Predict the next axle height from the grade, filtering only the
+      // small sawtooth left by the risers. Never delay collision or landing.
+      const predicted=bodyFloor+rollDistance*Math.tan(motion.slope);
+      bodyFloor=displayedFloor+clamp((predicted-displayedFloor)*Math.exp(-17*dt),-.06,.08);
+    } else bodyFloor = repositioned || riding || dropping || landed || !dt ? displayedFloor : bodyFloor+(displayedFloor-bodyFloor)*blend(18,dt);
     root.position.set(player.x,bodyFloor,player.z);
     root.rotation.y = motion.yaw;
     facingX=Math.sin(motion.yaw);facingZ=Math.cos(motion.yaw);
     const tricks=riding ? motion.tricks : null;
-    const lift=(tricks?.wheelie||0)*.57;
+    const lift=Math.max((tricks?.wheelie||0)*.57,(takeover?.pop||0)*.21);
     const spin=reducedMotion ? 0 : (tricks?.spin||0);
     // Pivot around the rear axle instead of letting the tire sink through
     // the pavement. A sliding frame points into the curve ahead of its path.
@@ -435,6 +478,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
     motion.dt = dt;
     motion.time += dt;
     person.update(motion,dropping ? undefined : heightUnderBoot);
+    if(takeover)poseTakeover();
     animateImpact(dt,player);
     updateShadow(true,motion);
   }
@@ -459,5 +503,5 @@ export function createTraveler(T, scene, campus, groundContactY) {
       trails.update(flight,dt);
     } else trails.clear();
   }
-  return {root, motion, avatar:person.group, scooterModel:scooter.group, reset, stop, walk, boost, stumble, clip, knockdown, crashRoll, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
+  return {root, motion, avatar:person.group, scooterModel:scooter.group, reset, stop, walk, boost, stumble, clip, knockdown, crashRoll, drift, daze, events, beginTakeover, updateTakeover, get takeover(){return takeover;}, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
 }

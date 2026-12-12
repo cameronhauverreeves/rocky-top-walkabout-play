@@ -1,3 +1,4 @@
+import {contact,touchdown} from './ride-takeover.js';
 import {studentRideSites} from './student-ride-routes.js';
 import {prepareActivity,sampleActivity} from './campus-activity.js';
 import {createCampusWalkerFactory} from './campus-person.js';
@@ -10,6 +11,10 @@ import {intersection} from './scooter-encounters.js';
 const pickupRadius=4;
 const turnAngle=(from,to)=>Math.atan2(Math.sin(to-from),Math.cos(to-from));
 const clamp01=n=>Math.max(0,Math.min(1,n));
+function beat(t,a,b) {
+  const k=clamp01((t-a)/(b-a));
+  return k*k*(3-2*k);
+}
 
 // Each outfit shares its geometry across campus. Only nearby students' joints
 // are posed and drawn; the orange bikes and scooters each cost one draw call.
@@ -65,8 +70,12 @@ export function pursuitStep(chase, viewer, dt, campus, scene) {
   chase.time+=dt;
   if(!chase.returning){
     const gap=viewer ? Math.hypot(viewer.x-last.x,viewer.z-last.z) : Infinity;
-    if (chase.time>5.8 || gap>5 || viewer?.travelMode==='fly'||chase.distance>24 || path.length>100)
+    // A boosted getaway can fill the path before the rider even stands.
+    // Follow the recorded portion instead of cancelling a perfectly safe chase.
+    if(chase.time>5.8 || viewer?.travelMode==='fly' || chase.distance>24)
       chase.returning=true;
+    else if(path.length>100)chase.returning=chase.index+2>=path.length;
+    else if(gap>5)chase.returning=true;
     else if(gap>.32){
       const count=Math.ceil(gap/.32);
       for(let i=1;i<=count;i++){
@@ -79,7 +88,8 @@ export function pursuitStep(chase, viewer, dt, campus, scene) {
     }
     if(chase.time>.8&&path.length===1)chase.returning=true;
   }
-  let budget=chase.time<.85?0:dt*4.7;
+  // Keep recording the getaway while the rider is getting back up.
+  let budget=Math.min(dt,Math.max(0,chase.time-(chase.readyAt??.85)))*4.7;
   chase.running=false;
   while(budget>0){
     const next=path[chase.returning?chase.index:chase.index+1];
@@ -92,50 +102,139 @@ export function pursuitStep(chase, viewer, dt, campus, scene) {
   }
   return chase.index>=0;
 }
-function footPose(actor,elapsed,viewer,time) {
-  const {figure,torso,limbs,pose,reaction}=actor;
-  torso.position.set(0,0,0);torso.rotation.set(0,0,0);
-  const reacting=reaction && elapsed<2.25;
-  const reduced=reaction?.reduced;
-  let gesture=0,side=1;
-  if(reacting) {
-    const settle=1-Math.exp(-elapsed*6.5);
-    side=reaction.side;
-    figure.position.x+=reaction.dx*settle;
-    figure.position.z+=reaction.dz*settle;
-    figure.position.y+=reaction.dy*settle+(reduced?0:.23*Math.sin(Math.PI*clamp01(elapsed/.52)));
-    gesture=reduced?.16:Math.sin(Math.PI*clamp01(elapsed/2.25))*(.72+.24*Math.sin(elapsed*9));
-    if(viewer) {
+// Davy's shoulder reaches the rider at .16 s. The rider's hips trace the
+// arc and the whole rig rotates around them, rather than pivoting at the feet.
+const rejoin=2.08;
+function planTakeover(ride,player,side,scene,campus,reduced) {
+  const rx=Math.cos(ride.yaw),rz=-Math.sin(ride.yaw);
+  const approach=(player.x-ride.x)*rx+(player.z-ride.z)*rz;
+  if(Math.abs(approach)>.12)side=-Math.sign(approach);
+  // Move with the vehicle through contact, then coast a little farther.
+  const roll=ride.speed*contact,carry=ride.speed*.4;
+  const endY=campus.surfaceHeight(ride.x+rz*roll,ride.z-rx*roll,ride.y);
+  const initial={side,dx:0,dy:0,dz:0,reduced:true};
+  if(!reduced && Math.abs(endY-ride.y)<.36 && stand(rz*roll,-rx*roll,endY)) {
+    for(const distance of [1.55,1.1,.72])for(const sign of [side,-side]) {
+      const dx=rz*carry+rx*distance*sign,dz=-rx*carry+rz*distance*sign;
+      const y=campus.surfaceHeight(ride.x+dx,ride.z+dz,ride.y);
+      if(!(Math.abs(y-ride.y)<.36))continue;
+      // Check the arc, the path back to the sidewalk, and enough room
+      // beyond the landing point to lie flat without clipping a wall.
+      let clear=true;
+      for(let i=1;i<=10&&clear;i++){
+        const k=i/10;
+        clear=stand(dx*k,dz*k,ride.y+(y-ride.y)*k) &&
+          stand(rz*roll+(dx-rz*roll)*k,-rx*roll+(dz+rx*roll)*k,endY+(y-endY)*k) &&
+          stand(dx+rx*k*sign,dz+rz*k*sign,y);
+      }
+      if(clear)return {side:sign,dx,dy:y-ride.y,dz,rollX:rz*roll,rollY:endY-ride.y,rollZ:-rx*roll,reduced:false};
+    }
+  }
+  // A quiet sidestep for reduced motion, or if neither side is clear.
+  for(const offset of [side*1.05,-side*1.05,side*.55,-side*.55]) {
+    const dx=rx*offset,dz=rz*offset;
+    const y=campus.surfaceHeight(ride.x+dx,ride.z+dz,ride.y);
+    if(Math.abs(y-ride.y)<.36&&stand(dx,dz,y)&&stand(dx*.5,dz*.5,(ride.y+y)*.5))
+      return {...initial,dx,dz,dy:y-ride.y,side:Math.sign(offset)};
+  }
+  return initial;
+  function stand(dx,dz,expected) {
+    const x=ride.x+dx,z=ride.z+dz,y=campus.surfaceHeight(x,z,expected);
+    return Math.abs(y-expected)<.19&&campus.canStand(x,z,y)&&!parkedCarBlocks(scene,x,z,y);
+  }
+}
+
+function takeoverPose(actor,t,time,pitch,shadow) {
+  const {figure,limbs,torso,pose,reaction:r}=actor;
+  const {side}=r;
+  const bike=actor.kind==='bike';
+  ridePose(actor,time);
+  const flight=clamp01((t-contact)/(touchdown-contact));
+  const release=beat(t,contact,contact+.13);
+  const rise=beat(t,1.15,1.55);
+  const run=beat(t,1.64,rejoin);
+  const wave=beat(t,1.36,1.6)*(1-beat(t,1.85,rejoin));
+  const bounce=Math.sin(Math.PI*clamp01((t-touchdown)/.24));
+  const windup=Math.min(1,t/contact);
+  const out=flight*(1.45-.45*flight);
+  const offset=(roll,total)=>(roll*windup+(total-roll)*out)*(1-run);
+  const floor=pose.y+offset(r.rollY,r.dy);
+  shadow.set(pose.x+offset(r.rollX,r.dx),floor,pose.z+offset(r.rollZ,r.dz));
+  // The bike rider tucks into a cartwheel, the scooter rider spins like
+  // a corkscrew. Both finish on their backpacks, facing the sky.
+  const turn=flight*(1+.12*(1-flight));
+  const roll=side*(Math.PI*2.5*turn-Math.PI*.5*rise-.16*bounce);
+  const twist=side*(Math.PI*.5*beat(flight,.12,.93)+(bike?0:Math.PI*2*beat(flight,.08,.9)));
+  figure.rotation.set(-pitch*(1-release),r.heading,roll,'YXZ');
+  figure.rotateY(twist);
+  const height=.96-.73*flight+4*(bike?1.16:.94)*flight*(1-flight)+.16*bounce+
+    .73*Math.sin(rise*Math.PI/2);
+  // Transform the hip-to-feet offset into world coordinates. This also
+  // starts exactly at the previous mounted pose, including on a hill.
+  const foot=figure.position.set(0,-.96,0).applyQuaternion(figure.quaternion);
+  const hill=.96*Math.sin(pitch)*(1-release);
+  foot.x+=shadow.x-hill*Math.sin(r.heading);
+  foot.y+=floor+height+.96*(Math.cos(pitch)-1)*(1-release);
+  foot.z+=shadow.z-hill*Math.cos(r.heading);
+  if(!release)return;
+  const seated=1-release;
+  torso.position.multiplyScalar(seated);
+  torso.rotation.x*=seated;
+  torso.rotation.z*=seated;
+  const flail=release*(1-beat(flight,.7,1));
+  const tuck=beat(t,contact,.38)*(1-beat(t,1.48,1.64));
+  const stride=Math.sin((t-1.64)*15)*Math.sin(Math.PI*run);
+  for(const {leg,knee,arm,side:s} of limbs){
+    const wind=Math.sin(flight*10+s*1.4);
+    leg.position.x=leg.position.x*seated+s*.095*release;
+    leg.position.y=leg.position.y*seated+.96*release;
+    leg.position.z*=seated;
+    leg.rotation.x=leg.rotation.x*seated-tuck*(bike?1.36:.99)+flail*wind*.55+s*stride*.62;
+    leg.rotation.z=s*(.45*flail+.13*tuck);
+    knee.rotation.x=knee.rotation.x*seated+tuck*(bike?1.84:1.34)+flail*.35*wind+Math.max(0,s*stride)*.6;
+    arm.position.x=arm.position.x*seated+s*.209*release;
+    arm.position.y=arm.position.y*seated+1.377*release;
+    arm.position.z*=seated;
+    arm.rotation.x=arm.rotation.x*seated-flail*(1.6+wind)-s*stride*.6;
+    arm.rotation.z=s*(.035+.041*seated+1.22*tuck+flail*(.6-.46*wind));
+    if(s===side)arm.rotation.x-=wave*(2.6+.34*Math.sin(t*30));
+  }
+}
+
+function footPose(actor,elapsed,viewer,time,pitch,shadow) {
+  const {figure,limbs,pose,reaction}=actor;
+  if(reaction && !reaction.reduced && elapsed<rejoin)return takeoverPose(actor,elapsed,time,pitch,shadow);
+  standPose(actor);
+  if(reaction?.reduced && elapsed<3.55){
+    const amount=beat(elapsed,0,.45)*(1-beat(elapsed,2.25,3.55));
+    figure.position.x+=reaction.dx*amount;
+    figure.position.z+=reaction.dz*amount;
+    figure.position.y+=reaction.dy*amount;
+    if(viewer){
       const yaw=Math.atan2(viewer.x-figure.position.x,viewer.z-figure.position.z);
-      figure.rotation.y+=turnAngle(figure.rotation.y,yaw)*clamp01(elapsed*3);
+      figure.rotation.y+=turnAngle(figure.rotation.y,yaw)*amount;
     }
-    figure.rotation.z=side*gesture*.14;
-  } else if(reaction) {
-    // Ease out of the sidestep and back into the pedestrian flow.
-    const blend=1-clamp01((elapsed-2.25)/1.3);
-    figure.position.x+=reaction.dx*blend;figure.position.z+=reaction.dz*blend;
-    figure.position.y+=reaction.dy*blend;
+    for(const {arm,side:s} of limbs)arm.rotation.z=s*(.04+.72*amount);
+    shadow.copy(figure.position);
+    return;
   }
-  const stride=!reacting && pose.moving ? Math.sin(time*5.4+actor.phase) : 0;
-  for(const {leg,knee,arm,side:s} of limbs) {
-    leg.position.set(s*.095,.96,0);
-    leg.rotation.set(s*stride*.41,0,0);
-    knee.rotation.set(Math.max(0,-s*stride)*.18+gesture*.30,0,0);
-    arm.position.set(s*.209,1.377,0);
-    arm.rotation.set(-s*stride*.33-(s===side?1.65:.65)*gesture,0,s*(.04+gesture*1.05));
+  const p=actor.pursuit,run=actor.run;
+  const stroll=pose.moving ? Math.sin(time*5.4+actor.phase) : 0;
+  const stride=p ? (p.running ? Math.sin(time*12) : 0) : stroll;
+  if(p)figure.position.set(p.x,p.y+.045*Math.abs(stride)*run,p.z);
+  // Ease from the last protest into the chase, even when Davy stopped
+  // and the recorded path is only a single point.
+  const blend=beat(elapsed,rejoin,rejoin+.19);
+  const facing=actor.heading;
+  const start=reaction ? reaction.heading+reaction.side*Math.PI/2 : facing;
+  figure.rotation.set(.18*run,start+turnAngle(start,facing)*blend,0,'YXZ');
+  for(const {leg,knee,arm,side:s} of limbs){
+    leg.rotation.x=(s*stride*(.41+.23*run)-.13*run)*blend;
+    knee.rotation.x=Math.max(0,s*stride)*(.18+.49*run)*blend;
+    arm.rotation.x=-s*stride*(.33+.39*run)*blend;
+    if(s===1)arm.rotation.x+=(-2.2+.32*Math.sin(time*15)-arm.rotation.x)*actor.protest;
   }
-  if(actor.pursuit && elapsed>.36){
-    const p=actor.pursuit,run=p.running ? Math.sin(time*12) : 0;
-    const blend=clamp01((elapsed-.36)/.48);
-    figure.position.set(figure.position.x*(1-blend)+p.x*blend,figure.position.y*(1-blend)+p.y*blend+.045*Math.abs(run),figure.position.z*(1-blend)+p.z*blend);
-    figure.rotation.set(.12,p.heading,0,'YXZ');
-    torso.rotation.x=.075;
-    for(const {leg,knee,arm,side:s} of limbs){
-      leg.rotation.x=s*run*.64-.13;
-      knee.rotation.x=Math.max(0,s*run)*.67;
-      arm.rotation.x=s===1&&!p.returning ? -2.2+.32*Math.sin(time*15) : -s*run*.72-.15;
-    }
-  }
+  shadow.set(figure.position.x,p?.y??pose.y,figure.position.z);
 }
 
 // Stand the rider's joints up straight so a fall starts from a person, not a seat.
@@ -159,7 +258,7 @@ export function createStudentRiders(T,scene,campus,{isClaimed,canTake,tryClaim})
     const route=prepareActivity(site.route,campus.surfaceHeight,(x,z,y)=>y);
     const occupied=!isClaimed(id);
     const ridingSpeed=route.cycle ? route.speed*route.duration/route.cycle : route.speed;
-    const actor={id,kind,...rig,route,ridingSpeed,occupied,pose:{},clock:0,phase:i*1.37,heading:null,
+    const actor={id,kind,...rig,route,ridingSpeed,occupied,pose:{},clock:0,phase:i*1.37,heading:null,run:0,protest:0,
       ride:{id,kind,label,x:0,z:0,y:0,yaw:0,speed:0,occupied:true},crash:null,cooldown:0,lastX:NaN,lastZ:NaN,crashes:0};
     // What a collision sees: the rider and their vehicle as one narrow box.
     actor.target={kind:'rider',x:0,y:0,z:0,prevX:0,prevZ:0,yaw:0,halfWidth:.34,halfLength:kind==='bike'?.88:.6,
@@ -167,7 +266,7 @@ export function createStudentRiders(T,scene,campus,{isClaimed,canTake,tryClaim})
       react(type,side,impact){if(type==='hit')crash(actor,side,impact);}};
     return actor;
   });
-  let time=0,lastViewer=null;
+  let time=0,lastViewer=null,reduce=false;
   // Knock a student off their ride. The vehicle skids on along its old line.
   function crash(actor,side,impact={}){
     if(!actor.occupied||actor.crash||impact.reducedMotion)return false;
@@ -243,7 +342,7 @@ export function createStudentRiders(T,scene,campus,{isClaimed,canTake,tryClaim})
     transform.rotation.set(0,actor.heading+Math.PI+c.spin*skid*(1-lift),c.tip*1.42*down,'YXZ');
   }
   function update(dt,viewer,{people,reducedMotion=false}={}) {
-    time+=dt;lastViewer=viewer;
+    time+=dt;lastViewer=viewer;reduce=reducedMotion;
     events.length=0;visibleTargets.length=0;
     meshes.bike.count=meshes.scooter.count=shade.count=0;
     for(const actor of actors) {
@@ -263,8 +362,14 @@ export function createStudentRiders(T,scene,campus,{isClaimed,canTake,tryClaim})
       }else if(elapsed>=2.25)actor.clock+=dt*1.18/actor.ridingSpeed;
       sampleActivity(route,actor.clock,pose);
       const visible=!viewer || (pose.x-viewer.x)**2+(pose.z-viewer.z)**2<128**2;
-      if(figure.visible && visible && actor.heading!==null)actor.heading+=turnAngle(actor.heading,pose.heading)*-Math.expm1(-dt*10);
-      else actor.heading=pose.heading;
+      const heading=actor.pursuit?.heading??pose.heading;
+      if(figure.visible && visible && actor.heading!==null)actor.heading+=turnAngle(actor.heading,heading)*-Math.expm1(-dt*10);
+      else actor.heading=heading;
+      if(elapsed>=rejoin && (actor.pursuit || actor.run>.001 || actor.protest>.001)){
+        const k=-Math.expm1(-dt*13);
+        actor.run+=((actor.pursuit?.running ? 1 : 0)-actor.run)*k;
+        actor.protest+=((actor.pursuit&&!actor.pursuit.returning ? 1 : 0)-actor.protest)*k;
+      }
       figure.visible=visible;
       if(actor.occupied) {
         ride.x=pose.x;ride.z=pose.z;ride.y=pose.y;ride.yaw=actor.heading+Math.PI;
@@ -307,8 +412,8 @@ export function createStudentRiders(T,scene,campus,{isClaimed,canTake,tryClaim})
         const mesh=meshes[actor.kind];
         transform.rotation.set(pitch,ride.yaw,0,'YXZ');transform.position.copy(figure.position);
         transform.scale.set(1,1,1);transform.updateMatrix();mesh.setMatrixAt(mesh.count++,transform.matrix);
-      }else footPose(actor,elapsed,viewer,time);
-      transform.position.copy(figure.position);transform.position.y=(actor.pursuit?.y??pose.y)+.024;
+      }else footPose(actor,elapsed,viewer,time,pitch,transform.position);
+      transform.position.y+=.024;
       transform.rotation.set(-pitch,actor.heading,0,'YXZ');
       transform.scale.set(actor.occupied?.28:.22,1,actor.occupied?.80:.23);
       transform.updateMatrix();shade.setMatrixAt(shade.count++,transform.matrix);
@@ -329,21 +434,17 @@ export function createStudentRiders(T,scene,campus,{isClaimed,canTake,tryClaim})
     const actor=actors.find(r=>r.id===id);
     if(!actor?.occupied || actor.crash || !tryClaim(actor.ride,player))return null;
     const ride={...actor.ride},side=actors.indexOf(actor)%2===0?1:-1;
-    const reaction={dx:0,dz:0,dy:0,side,start:time,reduced:globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches};
-    for(const offset of [side*1.05,-side*1.05,side*.55,-side*.55]) {
-      const dx=offset*Math.cos(ride.yaw),dz=-offset*Math.sin(ride.yaw);
-      const x=ride.x+dx,z=ride.z+dz,y=campus.surfaceHeight(x,z,ride.y);
-      if(Math.abs(y-ride.y)<.36 && campus.canStand(x,z,y) &&
-         campus.canStand(ride.x+dx*.5,ride.z+dz*.5,(ride.y+y)*.5) && !parkedCarBlocks(scene,x,z,y)){
-        Object.assign(reaction,{dx,dz,dy:y-ride.y,side:Math.sign(offset)});break;
-      }
-    }
-    actor.occupied=false;actor.reaction=reaction;
+    const reduced=reduce||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const reaction=planTakeover(ride,player,side,scene,campus,reduced);
+    actor.occupied=false;
+    actor.reaction={...reaction,heading:actor.heading,start:time};
     if(!reaction.reduced){
       const {x,y,z}=ride;
-      actor.pursuit={x,y,z,heading:actor.heading,path:[{x,y,z}],time:0,distance:0,index:0};
+      const {side,dx,dy,dz}=reaction;
+      ride.takeover={side,dx,dy,dz};
+      actor.pursuit={x,y,z,heading:actor.heading,path:[{x,y,z}],time:0,distance:0,index:0,readyAt:rejoin};
     }
-    update(0,lastViewer);
+    update(0,lastViewer,{reducedMotion:reduce});
     return ride;
   }
   update(0,campus.spawn);

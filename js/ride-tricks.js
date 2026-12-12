@@ -9,6 +9,10 @@ export function createRideTricks(score) {
   const state = {wheelie:0, slip:0, suspension:0, scrub:0, airTime:0, spin:0,
     get liftHeight(){ return air ? clamp(air.player.floorY-air.floor,0,1.8) : 0; },
     press,release,clear,beforeRoll,afterRoll,inAir,landed,
+    stairSurf(drop) {
+      state.suspension=Math.max(state.suspension,.65);
+      score('stairs','Stair surf',drop>=2?150:100);
+    },
     set drift(value){ drifting=value; }};
   function press() { if(!held) { held=true; heldTime=0; } }
   function release(cancel=false) {

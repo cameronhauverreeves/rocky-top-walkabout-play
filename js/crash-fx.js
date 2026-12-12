@@ -114,10 +114,13 @@ export function createCrashFx(T,scene,camera,{floor}={}){
     // The word floats above and beside the contact so the bodies stay in view.
     const view=new T.Vector3().subVectors(point,camera.position).setY(0).normalize();
     const across=new T.Vector3(-view.z,0,view.x).multiplyScalar((burstSide=-burstSide)*(.75+.35*strength));
-    const at=new T.Vector3(point.x,point.y+1.95+.35*strength,point.z).add(across);
+    // Put the caption high on the side away from the tumbling student.
+    const grab=kind==='takeover';
+    if(grab)across.set(-dx,0,-dz).multiplyScalar(camera.aspect<.85 ? .15 : 1.12);
+    const at=new T.Vector3(point.x,point.y+(grab?2.94:1.95+.35*strength),point.z).add(across);
     const burst=sprite(burstTexture(word??pick(words[kind]??words.person)),{onTop:true});
     burst.position.copy(at);burst.material.rotation=rand(-.25,.25)-burstSide*.12;
-    emit(burst,{life:reducedMotion?.5:.52+.18*strength,size:.01,grow:.8+.9*strength,fade:.35,pop:true,spin:rand(-.3,.3)});
+    emit(burst,{life:reducedMotion?.5:.52+.18*strength,size:.01,grow:grab?1.12:.8+.9*strength,fade:.35,pop:true,spin:rand(-.3,.3)});
     if(reducedMotion)return;
     // The shock ring sits on the contact itself.
     const ring=sprite(ringTexture);ring.position.set(point.x,point.y+1.0,point.z);

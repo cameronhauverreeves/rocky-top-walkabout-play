@@ -270,12 +270,12 @@ export function createCrockett(T) {
   }
   let walkPhase=0,effort=0,lastRide=false;
   const clamp=T.MathUtils.clamp;
-  function scooterPose(speed,steering,bank,load,time,tricks){
+  function scooterPose(speed,steering,bank,load,time,tricks,stairFlow){
     const cruise=clamp(Math.abs(speed)/15.6464,0,1);
     const lift=tricks?.wheelie||0;
-    const crouch=.045*cruise+.030*Math.max(0,-load)+.1*(tricks?.suspension||0)+.065*lift+.065*clamp((tricks?.airTime||0)*5,0,1);
-    const hipY=scooterDeckY+.882-crouch,hipZ=.066-.040*load;
-    const lean=-.095-.115*cruise-.09*load-.32*lift;
+    const crouch=.115*stairFlow+.045*cruise+.030*Math.max(0,-load)+.1*(tricks?.suspension||0)+.065*lift+.065*clamp((tricks?.airTime||0)*5,0,1);
+    const hipY=scooterDeckY+.882-crouch,hipZ=.066-.040*load+.078*stairFlow;
+    const lean=-.095-.115*cruise-.09*load-.32*lift+.075*stairFlow;
     body.bone.position.set(.018-.022*bank,hipY,hipZ);
     body.bone.rotation.set(lean,-.105,bank*.08);
     body.bone.updateMatrix();
@@ -298,10 +298,10 @@ export function createCrockett(T) {
       bend(pa,pc,arm.upper,arm.lower,.30,.27,.284,.255,s*.55,1);
     }
   }
-  function update({dt=0,speed=0,moving=false,riding=false,scooting=false,driveLoad=0,phase=0,cadence=0,steering=0,bank=0,time=0,tricks}={},heightUnderBoot){
+  function update({dt=0,speed=0,moving=false,riding=false,scooting=false,driveLoad=0,phase=0,cadence=0,steering=0,bank=0,time=0,tricks,stairFlow=0}={},heightUnderBoot){
     if(scooting){
       lastRide=true;effort=walkPhase=0;
-      scooterPose(speed,steering,bank,driveLoad,time,tricks);
+      scooterPose(speed,steering,bank,driveLoad,time,tricks,stairFlow);
       return;
     }
     dt=Math.min(.1,Math.max(0,dt));
@@ -421,6 +421,39 @@ export function createCrockett(T) {
       leg.boot.position.set(0,-.106,0).applyQuaternion(leg.boot.quaternion).add(pc);
     }
   }
+  // Blend from an on-foot lunge into the real mount pose. Re-solve elbows
+  // and knees so the trailing hand and boot catch up to the moving ride.
+  function vault({side,approach,check,vault:arc,plant}){
+    const reach=clamp(approach+check+arc,0,1);
+    const hip=body.bone;
+    hip.position.y+=(.935-hip.position.y)*approach-.11*plant;
+    hip.position.z*=1-approach;
+    hip.rotation.x*=1-.85*approach;
+    hip.rotation.y+=side*(.39*check-.32*arc);
+    hip.rotation.z-=side*.14*check;
+    hip.updateMatrix();
+    head.bone.rotation.y-=side*.36*check;
+    head.bone.rotation.x+=.24*plant;
+    tail.bone.rotation.z+=side*(.6*arc-.36*plant);
+    for(const {s,arm,leg} of limbs){
+      const leading=s===side;
+      const boot=leg.boot;
+      boot.position.lerp(pb.set(s*.12,.014,s*.12),approach);
+      boot.position.x+=s*(leading?.23:.48)*arc;
+      boot.position.y+=(leading?.28:.51)*arc;
+      boot.position.z+=(leading?-.11:.37)*arc+.22*check;
+      boot.rotation.x-=.58*arc;
+      pa.set(s*.091,-.004,0).applyMatrix4(hip.matrix);
+      pb.set(0,.106,0).applyQuaternion(boot.quaternion).add(boot.position);
+      bend(pa,pb,leg.upper,leg.lower,.458,.424,.458,.424,s*(.18+.66*arc),-1);
+      pa.set(s*.198,.422,.008).applyMatrix4(hip.matrix);
+      const swing=leading ? check : arc;
+      pb.set(pa.x+s*(.1+.31*swing),pa.y-.46+.51*swing,pa.z-.21-.1*swing);
+      arm.hand.position.lerp(pb,leading ? reach*(1-arc) : reach);
+      pc.set(0,.044,.014).applyQuaternion(arm.hand.quaternion).add(arm.hand.position);
+      bend(pa,pc,arm.upper,arm.lower,.30,.27,.284,.255,s*.55,1);
+    }
+  }
   // Both hands leave the grips, then return to their ordinary IK pose.
   function flail(amount,side,phase) {
     for(const {s,arm} of limbs){
@@ -433,5 +466,5 @@ export function createCrockett(T) {
     head.bone.rotation.z+=side*.24*amount;
   }
   update();
-  return {group,update,updateFlight,flail,cap:cap.bone};
+  return {group,update,updateFlight,flail,vault,cap:cap.bone};
 }
