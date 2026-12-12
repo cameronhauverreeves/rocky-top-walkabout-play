@@ -1,7 +1,7 @@
 import { challenges, flightChallengeGoal } from './campus-challenges.js';
 import { makePath, along } from './campus-surfaces.js';
 import { chaseTrail } from './strip-chase.js';
-import { createChallengeNavigation, nearestStation, routeFromStation, returnFromChase } from './challenge-navigation.js';
+import { createChallengeNavigation, nearestStation, onStartGrid, routeFromStation, returnFromChase } from './challenge-navigation.js';
 import { heistSuggestion, medalTimes } from './campus-sidequests.js';
 import { challengeBadge, installCardStyles } from './challenge-cards.js';
 import { createChallengeScene } from './challenge-scenes.js';
@@ -163,7 +163,8 @@ export function createChallengeBoard(game, options, storage) {
     if (target.heist) return 'Start anywhere · 5 different scooters';
     let remaining=origin && Math.hypot(target.x-origin.x,target.z-origin.z);
     let label=index ? 'next stop' : target.interaction ? 'pickup' : 'start';
-    if (target.chase) return 'Bike or scooter · Walgreens on The Strip';
+    if (target.chase) return game.pausedChase || game.target?.chasing ?
+      'Pursuit in progress · The Strip' : 'Bike or scooter · Walgreens on The Strip';
     let prefix=origin ? distanceText(remaining)+' from '+label+' · ' : '';
     if (origin && target.roads) {
       const roads=makePath({points:target.roads});
@@ -190,7 +191,8 @@ export function createChallengeBoard(game, options, storage) {
       const current = game.active?.id === challenge.id;
       timing.textContent=tripText(challenge,current?game.active.step:game.checkpoint(challenge.id));
       if (record.finishes) completed++;
-      const verb = current || game.checkpoint(challenge.id) ? 'Continue' : record.finishes ? 'Replay' : 'Start';
+      const paused=challenge.id==='strip-chase' && game.pausedChase;
+      const verb = current || paused || game.checkpoint(challenge.id) ? 'Continue' : record.finishes ? 'Replay' : 'Start';
       action.textContent = verb + ' →';
       action.dataset.medal=record.medal??'';
       action.dataset.record = record.finishes
@@ -272,7 +274,11 @@ export function createChallengeBoard(game, options, storage) {
     const trail=chasing && direct<=95 ? chaseTrail(target) : null;
     const onTrail=trail && nearestStation(trail,...origin);
     const following=onTrail && onTrail.dist<=15;
-    if (following) {
+    if (startLine && onStartGrid(origin,target)) {
+      route=authored;
+      closest=local;
+      lastSearch=null;
+    } else if (following) {
       route=trail;
       closest=onTrail;
       lastSearch=null;
@@ -317,7 +323,11 @@ export function createChallengeBoard(game, options, storage) {
     mapRoute=chasing && closest ? routeFromStation(route,closest.at) : route?.points;
     const hint = local?.dist < 13 && directions.findLast(hint => hint.at <= local.at + 2);
     let text = hint?.text ?? '';
-    if (startLine) {
+    const missedStrip=sprint && riding && !startLine &&
+      (pose.x-target.x)*Math.sin(target.heading)+(pose.z-target.z)*Math.cos(target.heading)>0;
+    if (missedStrip) {
+      text='Missed the line. Loop back and cross it in the direction of the arrows.';
+    } else if (startLine) {
       text = (mode === 'bike' || mode === 'scooter')
         ? 'Cross the line on Andy Holt in the direction of the boost strips.'
         : 'Pick up a bike or scooter by the Andy Holt start line, then ride across.';
@@ -349,7 +359,7 @@ export function createChallengeBoard(game, options, storage) {
     const landing = mode === 'fly' && direct < 18;
     if (landing) text = 'Land to reach the marker on the ground.';
     const turn = get('challenge-turn');
-    turn.hidden = !text || (!target.chase && !target.heist && !needFoot && !startLine && !landing && direct < target.radius + 1);
+    turn.hidden = !text || (!target.chase && !target.heist && !needFoot && !startLine && !missedStrip && !landing && direct < target.radius + 1);
     if (!turn.hidden) turn.textContent = text;
     let aim = target, remaining = direct;
     // Inside a block, give the distance to the actual rider. Following

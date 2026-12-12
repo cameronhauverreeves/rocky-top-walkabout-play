@@ -166,10 +166,56 @@ function layout(canvas, options) {
   }
   return { w, h, scale, left: w / 2 - cx * scale, top: h / 2 - cz * scale };
 }
+// Translate the world point under the cursor (or two-finger midpoint)
+// with the gesture. Use the same scale as drawing and hit markers.
+export function moveMap(canvas, view, factor, from, to=from) {
+  const before=layout(canvas,view);
+  if (!before) return;
+  const bounds=view.district?.bounds ?? (view.regional ? regionalBounds : mapBounds);
+  const zoom=Math.min(8,Math.max(1,view.zoom*factor));
+  if (zoom===1) {
+    Object.assign(view,{zoom,cx:(bounds.minX+bounds.maxX)/2,cz:(bounds.minZ+bounds.maxZ)/2});
+    return;
+  }
+  if (from) {
+    const scale=before.scale*zoom/view.zoom;
+    const cx=(from.x-before.left)/before.scale - (to.x-before.w/2)/scale;
+    const cz=(from.y-before.top)/before.scale - (to.y-before.h/2)/scale;
+    view.cx=Math.max(bounds.minX,Math.min(bounds.maxX,cx));
+    view.cz=Math.max(bounds.minZ,Math.min(bounds.maxZ,cz));
+  }
+  view.zoom=zoom;
+}
+
 export function mapPoint(canvas, _landmarks, x, z, options = {}) {
   const v = layout(canvas, options);
   return v ? { x: v.left + x * v.scale, y: v.top + z * v.scale } : {x:0,y:0};
 }
+// Separate tappable stops in screen space, leaving the world coordinates
+// (and the objective flag and player arrow) exactly where they are.
+export function spaceMapStops(anchors,w,h,reserved=[]) {
+  const pins=anchors.map(({x,y})=>({x,y,hidden:x<0||y<0||x>w||y>h}));
+  function repel(a,b,gap,fixed) {
+    const dx=a.x-b.x,dy=a.y-b.y,d=Math.hypot(dx,dy);
+    if (d>=gap) return;
+    const amount=(gap-d)*(fixed?1:.5);
+    const tx=d ? dx/d*amount : amount, ty=d ? dy/d*amount : 0;
+    a.x+=tx;a.y+=ty;
+    if (!fixed) { b.x-=tx;b.y-=ty; }
+  }
+  for (let pass=0;pass<20;pass++) {
+    pins.forEach((p,i)=>{
+      if (p.hidden) return;
+      for(let j=0;j<i;j++)if(!pins[j].hidden)repel(p,pins[j],31,false);
+      for(const anchor of reserved)repel(p,anchor,24,true);
+      p.x=Math.min(w-14,Math.max(14,p.x));
+      p.y=Math.min(h-14,Math.max(14,p.y));
+      if (p.x>w-112 && p.y>h-51) p.y=h-51; // zoom controls
+    });
+  }
+  return pins;
+}
+
 function disk(ctx, x, y, radius, color) {
   ctx.beginPath(); ctx.arc(x, y, radius, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
 }
@@ -231,6 +277,24 @@ export function drawMap(canvas, landmarks, player, visited, selected, options = 
       disk(ctx,x,y,4.2,'#222a22'); disk(ctx,x,y,3, l.id === selected || visited.has(l.id) ? '#ffab56':'#ece2cb');
     }
   }
+  let stops;
+  if (options.full) {
+    const project=p=>({x:left+p.x*scale,y:top+p.z*scale});
+    const anchors=landmarks.map(project), reserved=[project(player)];
+    if (options.objective) {
+      const flag=project(options.objective);
+      reserved.push({x:flag.x+3,y:flag.y-6});
+    }
+    stops=spaceMapStops(anchors,w,h,reserved);
+    for(const [i,stop] of stops.entries()) {
+      const a=anchors[i];
+      if(stop.hidden || Math.hypot(stop.x-a.x,stop.y-a.y)<13)continue;
+      ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(stop.x,stop.y);
+      ctx.strokeStyle='#1c322f';ctx.lineWidth=2.5;ctx.stroke();
+      ctx.strokeStyle='#ffcc98';ctx.lineWidth=1;ctx.stroke();
+      disk(ctx,a.x,a.y,2,'#1c322f');
+    }
+  }
   if (options.objective) {
     const x = left + options.objective.x * scale, y = top + options.objective.z * scale;
     disk(ctx, x, y, 5, '#203c35');
@@ -257,4 +321,5 @@ export function drawMap(canvas, landmarks, player, visited, selected, options = 
     ctx.fillStyle='#f7ebd4'; ctx.fillRect(12,h-8,bar,1.5);
     ctx.fillText(meters+' m',12+bar/2,h-11);
   }
+  return stops;
 }

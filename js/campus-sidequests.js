@@ -1,7 +1,7 @@
 // The race starts are world locations. Clock time begins on the first
 // checkpoint, including a first scooter pickup anywhere on the map.
 import { deliveryDefinitions } from './campus-deliveries.js';
-import { gate21Point } from './neyland-entry.js';
+import { gate21Point, stadiumEntrySurface } from './neyland-entry.js';
 import { neylandApproach } from './neyland-walk.js';
 import { hillWalk } from './walk-route.js';
 import { trailPoints } from './quarry-connection.js';
@@ -122,6 +122,47 @@ export function hazardPoses(id,time) {
   }) ?? [];
 }
 
+export function hazardHeight(id,x,z,heightAt) {
+  return id==='storm-field' ? stadiumEntrySurface(x,z)??22.15 : heightAt(x,z);
+}
+
+function checkCrowd(run,pose) {
+  const {id,motionTime,last,hazards:before}=run;
+  const {x,z,y,heightAt}=pose;
+  run.hazards=hazardPoses(id,motionTime);
+  const contacts=[];
+  let tag=-1;
+  // Sweep relative motion between frames. A boosted rider can cover the
+  // entire diameter of a fan's ring in one frame. Never sweep a teleport.
+  const sweep=before && last && Math.hypot(x-last.x,z-last.z)<4;
+  run.hazards.forEach((p,i)=>{
+    const dx=x-p.x,dz=z-p.z;
+    const inside=Math.hypot(dx,dz)<tagRadius;
+    if (!inside && !sweep) return;
+    let t=0;
+    if (!inside) {
+      const vx=last.x-before[i].x-dx, vz=last.z-before[i].z-dz;
+      const length2=vx*vx+vz*vz;
+      if (!length2) return;
+      t=Math.min(1,Math.max(0,-(dx*vx+dz*vz)/length2));
+      if (Math.hypot(dx+t*vx,dz+t*vz)>=tagRadius) return;
+    }
+    // Match the visible actor's floor, especially near bridges and tunnels.
+    if (heightAt && Number.isFinite(y)) {
+      const playerY=t && Number.isFinite(last.y) ? y+t*(last.y-y) : y;
+      if (Math.abs(playerY-hazardHeight(id,p.x,p.z,heightAt))>1.65) return;
+    }
+    if (inside) contacts.push(i);
+    if (tag<0 && !run.contacts?.includes(i)) tag=i;
+  });
+  run.contacts=contacts;
+  if (tag<0 || motionTime<(run.immuneUntil??0)) return null;
+  run.immuneUntil=motionTime+1.6;
+  run.tag=tag;
+  run.elapsed+=id==='storm-field'?6:4;
+  return event(run,id==='storm-field'?'Tagged! +6 seconds':'Foam finger to the face! +4 seconds');
+}
+
 // Pinned until the rider gets further away. A player may still grab any
 // unused scooter, even when it isn't the one with the guidance marker.
 export function heistSuggestion(run,origin,candidates) {
@@ -154,16 +195,19 @@ export function playSidequest(challenge,run,pose,dt,advance) {
   const step=steps[run.step];
   if (mode==='fly' || foot && mode!=='walk')
     return run.step ? reset(run,foot?'Run the field on foot. Back to Gate 21!':'Stay on the ground. Try again!') : null;
+  if (!run.step && grounded===false && !step.heist) return null;
+  let penalty=null;
   if (run.step) {
     const prev=run.last;
     // A moving scooter pickup can pull the player up to four metres.
     if (prev && Math.hypot(x-prev.x,z-prev.z)>4.5+dt*40) return reset(run,'Stay on the course. Try again!');
     run.elapsed+=dt;
     run.motionTime=(run.motionTime??0)+Math.min(.1,dt);
+    if (hazards[id]) penalty=checkCrowd(run,pose);
     if (limit && run.elapsed>limit+(run.bonus??0)) return reset(run,id==='late-for-class'?'Missed the bell! Restart at Quarry Trail.':
       id==='scooter-heist'?'Time’s up. Grab a different scooter to retry.':'Missed kickoff! Try again at Hodges.');
   }
-  run.last={x,z};
+  run.last={x,z,y};
 
   if (step.heist) {
     const previous=run.held;
@@ -195,7 +239,7 @@ export function playSidequest(challenge,run,pose,dt,advance) {
   }
   if (run.step && id==='seal-curse') {
     // The curse pursues Davy's footprints rather than cutting through buildings.
-    const curse=run.curse??={ gap:27, path:[], x,z,y };
+    const curse=run.curse;
     const distance=Math.hypot(x-curse.x,z-curse.z);
     curse.gap=Math.min(36,curse.gap + (distance>.4 ? distance:0) - dt*3.35);
     if (distance>.4) {
@@ -205,18 +249,13 @@ export function playSidequest(challenge,run,pose,dt,advance) {
     }
     if(curse.gap<=0) return reset(run,'The exams got you! Break the curse at the Seal.');
   }
-  if (run.step && hazards[id]) {
-    run.hazards=hazardPoses(id,run.motionTime);
-    const tag=run.hazards.findIndex(p=>Math.hypot(p.x-x,p.z-z)<tagRadius);
-    if (tag>=0 && run.motionTime>=(run.immuneUntil??0)) {
-      run.immuneUntil=run.motionTime+1.6;
-      run.tag=tag;
-      const cost=id==='storm-field'?6:4;
-      run.elapsed+=cost;
-      return event(run,id==='storm-field'?'Tagged! +6 seconds':'Foam finger to the face! +4 seconds');
-    }
+  if (step.y!==undefined && Math.abs(y-step.y)>2) return penalty;
+  if (Math.hypot(x-step.x,z-step.z)>step.radius) return penalty;
+  if (!run.step && id==='seal-curse') {
+    run.curse={gap:27,path:[{x,z,y}],x,z,y};
+    run.motionTime=0;
   }
-  if (step.y!==undefined && Math.abs(y-step.y)>2) return null;
-  if (Math.hypot(x-step.x,z-step.z)>step.radius) return null;
-  return advance();
+  const result=advance();
+  if (penalty && result.type==='step') result.label=penalty.label+' · '+result.label;
+  return result;
 }

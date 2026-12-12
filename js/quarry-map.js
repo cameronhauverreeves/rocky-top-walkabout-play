@@ -64,11 +64,4 @@ function cartography() {
   }
   return plate;
 }
-// Keep neighboring stops separately tappable when the entire property fits on a phone.
-function spaceMarkers([club,pool]) {
-  const gap=Math.hypot(club.x-pool.x,club.y-pool.y);
-  if(gap<=0 || gap>=32)return;
-  const scale=(32-gap)/(2*gap),dx=scale*(club.x-pool.x),dy=scale*(club.y-pool.y);
-  club.x+=dx;club.y+=dy;pool.x-=dx;pool.y-=dy;
-}
-export const quarryMap={bounds:quarryBounds,cartography,surroundings,spaceMarkers,miniSpan:180,aerialURL:'./assets/quarry-aerial.jpg'};
+export const quarryMap={bounds:quarryBounds,cartography,surroundings,miniSpan:180,aerialURL:'./assets/quarry-aerial.jpg'};

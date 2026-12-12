@@ -77,6 +77,9 @@ export function createScooterEncounters(onNearMiss) {
       const relativeSpeed=Math.hypot(bx-ax,bz-az)/dt;
       if(relativeSpeed<1.1)continue;
       const t=intersection(ax,az,bx,bz,target,.31);
+      // Mounting next to a car, or ending a crash cooldown in a crowd,
+      // can start a frame already touching. Let the rider pull away.
+      if(t===0 && ax*(bx-ax)+az*(bz-az)>=0)continue;
       const y=from.y+(to.y-from.y)*(Number.isFinite(t)?t:1);
       if(y>target.y+(target.kind==='bus'?2.8:reach)||y+1.45<target.y)continue;
       if(t<first){first=t;victim=target;}

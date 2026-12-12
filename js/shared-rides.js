@@ -6,6 +6,13 @@ import { studentRideSites } from './student-ride-routes.js';
 const storageKey = 'rocky-top-walkabout:shared-rides:v1';
 const pickupRadius = 3.2;
 const movingPickupRadius = 4;
+// Keep the rider's feet clear even in a corner, a narrow rack or a doorway.
+// Try beside the rider, then diagonally and further out within pickup range.
+const parkingOffsets = [
+  [.94,0],[-.94,0],[0,1.36],[0,-1.36],
+  [.96,.98],[-.96,.98],[.96,-.98],[-.96,-.98],
+  [1.65,0],[-1.65,0],[0,2],[0,-2],
+];
 const sites = [...sharedRideSites,...studentRideSites];
 const siteById = new Map(sites.map(site => [site.id,site]));
 const studentIds = new Set(studentRideSites.map(site=>site.id));
@@ -109,16 +116,22 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
   }
   function parkingSpot(player) {
     const yaw=player.yaw,cos=Math.cos(yaw),sin=Math.sin(yaw);
-    for(const [side,back] of [[.94,0],[-.94,0],[0,1.12],[0,-1.12],[0,0]]) {
+    for(const [side,back] of parkingOffsets) {
       const x=player.x+side*cos+back*sin, z=player.z-side*sin+back*cos;
       const y=campus.surfaceHeight(x,z,player.floorY);
       if(!Number.isFinite(y) || !Number.isFinite(yaw) || Math.abs(y-player.floorY)>.72)continue;
+      if(available.some(ride => Math.abs(ride.y-y)<1.2 && Math.hypot(ride.x-x,ride.z-z)<.82))continue;
       if(!reachable(player,{x,z,y},Math.hypot(side,back)))continue;
-      const clear=[-.78,0,.78].every(d=>{
-        const px=x+d*sin,pz=z+d*cos;
-        return campus.canStand(px,pz,y) && Math.abs(campus.surfaceHeight(px,pz,y)-y)<.45 && !parkedCarBlocks(scene,px,pz,y);
-      });
-      if(clear && !available.some(ride => Math.abs(ride.y-y)<1.2 && Math.hypot(ride.x-x,ride.z-z)<.82))return {x,z,y,yaw,district};
+      // A bike facing into a wall can still park parallel to it.
+      for(const angle of [yaw,yaw+Math.PI/2]){
+        const sx=Math.sin(angle),sz=Math.cos(angle);
+        const clear=[-.78,-.39,.39,.78].every(d=>{
+          const px=x+d*sx,pz=z+d*sz;
+          return Math.hypot(px-player.x,pz-player.z)>.46 && campus.canStand(px,pz,y) &&
+            Math.abs(campus.surfaceHeight(px,pz,y)-y)<.45 && !parkedCarBlocks(scene,px,pz,y);
+        });
+        if(clear)return {x,z,y,yaw:angle,district};
+      }
     }
     return null;
   }

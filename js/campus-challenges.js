@@ -98,11 +98,16 @@ function readSave(storage) {
     checkpoints[active.id] = active.step;
     Object.assign(active,clocks[id] ?? {assisted:true});
   }
-  const chase = data?.active?.chase;
-  if (active && challenge.steps[active.step].chase && Number.isFinite(chase?.station) &&
+  // The pursuit starts before the first handoff. Unlike a carried item
+  // it has no positive step number to identify a paused run.
+  const pursuing=active && challenge.steps[active.step].chase;
+  const chase = pursuing ? data?.active?.chase : data?.pausedChase;
+  if (!checkpoints['strip-chase'] && Number.isFinite(chase?.station) &&
       chase.station>=0 && chase.station<1e7 && Number.isFinite(chase.elapsed) && chase.elapsed>=0) {
-    active.elapsed=chase.elapsed;
-    active.assisted=!!chase.assisted;
+    if (pursuing) {
+      active.elapsed=chase.elapsed;
+      active.assisted=!!chase.assisted;
+    }
     return {active,records,checkpoints,clocks,chase};
   }
   return {active,records,checkpoints,clocks};
@@ -135,16 +140,18 @@ export function createChallenges(storage) {
   function rememberClock() {
     const run=state.active;
     if (run?.step && !definition().timed) state.clocks[run.id]={elapsed:run.elapsed,assisted:!!run.assisted};
+    if (rider?.chasing) state.chase={station:rider.station,launched:!rider.launchPad,
+      elapsed:run.elapsed,assisted:!!run.assisted};
   }
   function save() {
     rememberClock();
     try {
       // The Strip has two moving participants. Resume the briefcase on
       // the same block as Davy instead of sending him back to the start.
-      storage?.setItem(saveKey, JSON.stringify({ deliveryLayout:1, records: state.records, checkpoints: state.checkpoints, clocks:state.clocks, active: state.active && {
+      storage?.setItem(saveKey, JSON.stringify({ deliveryLayout:1, records: state.records, checkpoints: state.checkpoints, clocks:state.clocks,
+        pausedChase:rider ? undefined : state.chase, active: state.active && {
         id: state.active.id, step: definition().timed ? 0 : state.active.step,
-        chase:target()?.chasing ? {station:rider.station,launched:!rider.launchPad,
-          elapsed:state.active.elapsed,assisted:!!state.active.assisted} : undefined,
+        chase:rider?.chasing ? state.chase : undefined,
       } }));
     } catch { /* Play still works when storage is full or disabled. */ }
   }
@@ -156,12 +163,17 @@ export function createChallenges(storage) {
     if (!resume) {delete state.checkpoints[id]; delete state.clocks[id];}
     state.active = { id, step: checkpoint(id), elapsed: 0 };
     if (state.active.step) Object.assign(state.active,state.clocks[id] ?? {assisted:true});
-    resetChase();
+    if (id==='strip-chase') {
+      if (!resume) state.chase=undefined;
+      if (state.chase) Object.assign(state.active,{elapsed:state.chase.elapsed,assisted:!!state.chase.assisted});
+    }
+    resetChase(state.chase);
     save();
     return true;
   }
   function quit() {
     if (state.active) {
+      if (state.active.id==='strip-chase') state.chase=undefined;
       delete state.checkpoints[state.active.id];
       delete state.clocks[state.active.id];
     }
@@ -172,7 +184,14 @@ export function createChallenges(storage) {
   }
   function interrupt() {
     previous = null;
-    if (rider) rider.previous=null;
+    if (rider) {
+      rider.previous=null;
+      if (rider.chasing) {
+        rider.resuming=true;
+        rider.speed=rider.lean=0;
+        save();
+      }
+    }
     if (!definition()?.timed) {
       if (state.active?.step) save();
       return false;
@@ -187,6 +206,7 @@ export function createChallenges(storage) {
     const challenge = definition(), label = target().cleared;
     if (step + 1 < challenge.steps.length) {
       state.active.step++;
+      if (rider) state.chase=undefined;
       rider = null;
       if (!challenge.timed) {
         state.checkpoints[id] = state.active.step;
@@ -246,7 +266,8 @@ export function createChallenges(storage) {
       const sine = Math.sin(step.heading), cosine = Math.cos(step.heading);
       const from = (before.x - step.x) * sine + (before.z - step.z) * cosine;
       const to = (x - step.x) * sine + (z - step.z) * cosine;
-      if (from >= 0 || to < 0) return null;
+      // Mounting directly on the stripe should allow a forward launch.
+      if (from > 0 || to < 0 || to <= from || (!state.active.step && pose.grounded===false)) return null;
       const fraction = -from / (to - from);
       const offCenter = (before.x + (x - before.x) * fraction - step.x) * cosine -
         (before.z + (z - before.z) * fraction - step.z) * sine;
@@ -276,6 +297,7 @@ export function createChallenges(storage) {
     return canInspect(id, pose) ? advance() : null;
   }
   return { start, quit, checkpoint, interrupt, update, inspect, canInspect, interact, canInteract, record, save,
+    get pausedChase() { return !!state.chase && !rider; },
     get completedCount() { return completedCount(); },
     get flightUnlocked() { return completedCount() >= flightChallengeGoal; },
     get active() { return state.active; }, get target() { return target(); } };

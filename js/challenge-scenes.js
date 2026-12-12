@@ -1,8 +1,7 @@
 // Only allocate a crowd for the active event. The game supplies both the
 // contact radius and the animated positions, including when frames are slow.
 import { createCampusWalkerFactory } from './campus-person.js';
-import { hazardPoses, tagRadius } from './campus-sidequests.js';
-import { stadiumEntrySurface } from './neyland-entry.js';
+import { hazardHeight, hazardPoses, tagRadius } from './campus-sidequests.js';
 
 function actors(group,T,id,player,heightAt,reduced,resources) {
   const steward=id==='storm-field';
@@ -43,7 +42,7 @@ function actors(group,T,id,player,heightAt,reduced,resources) {
       const {figure,limbs,mark}=crowd[i];
       mark.visible=figure.visible=Math.hypot(x-pose.x,z-pose.z)<50;
       if (!figure.visible) return;
-      const y=steward ? stadiumEntrySurface(x,z)??22.15 : heightAt(x,z);
+      const y=hazardHeight(id,x,z,heightAt);
       const tagged=run.tag===i && run.immuneUntil>run.motionTime;
       const swing=reduced ? 0 : Math.sin(stride);
       mark.material=tagged?hit:paint;
@@ -83,14 +82,24 @@ function exams(group,T,player,reduced) {
     const pose=player();
     // Leave the swarm on the trail. Two circling papers warn the player
     // that the curse is still close, even when looking straight ahead.
-    let anchor=pose, distance=0;
-    for(let i=path.length-1;i>=0 && distance<gap;i--) {
+    let anchor=pose, remaining=gap;
+    for(let i=path.length-1;i>=0 && remaining>0;i--) {
       const p=path[i];
-      distance+=Math.hypot(p.x-anchor.x,p.z-anchor.z);
+      const length=Math.hypot(p.x-anchor.x,p.z-anchor.z);
+      if (length>=remaining) {
+        const t=remaining/length,y=anchor.floorY??anchor.y;
+        anchor={x:anchor.x+t*(p.x-anchor.x),y:y+t*(p.y-y),z:anchor.z+t*(p.z-anchor.z)};
+        remaining=0;
+        break;
+      }
+      remaining-=length;
       anchor=p;
     }
     swarm.forEach((page,i)=>{
       const near=i<2, center=near ? pose:anchor;
+      // Don't pile the distant swarm on top of Davy at the start.
+      page.visible=near || remaining<=0;
+      if (!page.visible) return;
       const a=t*(near?2:4)+i*3.14+(i>3?1.57:0);
       const radius=near ? .51+.015*gap : .64;
       page.position.set(center.x+Math.cos(a)*radius,(center.floorY??center.y)+1.4+Math.sin(a*2.4)*.3,center.z+Math.sin(a)*radius);

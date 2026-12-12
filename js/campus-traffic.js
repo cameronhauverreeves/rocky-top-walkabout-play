@@ -33,6 +33,10 @@ export function trafficPlan(routes){
   return plan;
 }
 const ahead=(to,from,route)=>(to-from+route.length)%route.length;
+const curveSpeed=(route,station,cruise)=>{
+  const limits=route.bendLimits;
+  return Math.min(cruise,limits[Math.floor(station/route.length*limits.length)]);
+};
 const nearest=(from,route,list)=>list.reduce((min,s)=>Math.min(min,ahead(s,from,route)),Infinity);
 
 // Cast-iron street covers. Fit each one to the local road plane, skipping
@@ -99,7 +103,7 @@ export function createCampusTraffic(T,scene,floor,canStand){
     root.add(model.model);
     const station=circuit==='union'?(route.stop-29+phase*route.length+route.length)%route.length:phase*route.length;
     const pose=routePose(route,station);
-    const actor={...model,kind,circuit,route,station,cruise,speed:cruise,yaw:pose.yaw,
+    const actor={...model,kind,circuit,route,station,cruise,speed:curveSpeed(route,station,cruise),yaw:pose.yaw,
       x:pose.x,z:pose.z,y:groundHeight(pose.x,pose.z)+.11,prevX:pose.x,prevZ:pose.z,
       lastGrade:-Infinity,pitch:0,braking:false,holding:false,rearm:true,hitUntil:-Infinity,hitSide:1};
     actor.react=(type,side)=>{
@@ -136,14 +140,32 @@ export function createCampusTraffic(T,scene,floor,canStand){
       const {route,halfLength}=car, fx=Math.sin(car.yaw),fz=Math.cos(car.yaw);
       const nearby=!viewer||Math.hypot(car.x-viewer.x,car.z-viewer.z)<260;
       car.model.visible=nearby;
-      let goal=car.cruise;
+      let goal=curveSpeed(route,car.station,car.cruise);
       const crossing=nearest(car.station,route,route.crossings);
       if(crossing<18)goal=Math.min(goal,5+3*Math.min(1,Math.abs(crossing-5)/13));
       // Follow the actual bumper on this lane, including vehicles waiting for
       // people to clear a crossing or the campus shuttle to finish boarding.
-      for(const other of actors)if(other!==car && other.route===route){
-        const gap=ahead(other.station,car.station,route)-other.halfLength-halfLength;
-        if(gap<19)goal=Math.min(goal,Math.max(0,(gap-2)*.85));
+      for(const other of actors){
+        if(other===car)continue;
+        if(other.route===route){
+          const gap=ahead(other.station,car.station,route)-other.halfLength-halfLength;
+          if(gap<19)goal=Math.min(goal,Math.max(0,(gap-2)*.85));
+          continue;
+        }
+        // Yield to cross traffic if the other bumper arrives at the
+        // junction first. Once in the box, drive through so neither car deadlocks.
+        const dx=other.x-car.x,dz=other.z-car.z;
+        if(Math.abs(dx)>25||Math.abs(dz)>25||Math.abs(car.y-other.y)>3)continue;
+        const ux=Math.sin(other.yaw),uz=Math.cos(other.yaw),cross=fx*uz-fz*ux;
+        if(Math.abs(cross)<.35)continue;
+        const distance=(dx*uz-dz*ux)/cross,remaining=(dx*fz-dz*fx)/cross;
+        const dot=Math.abs(fx*ux+fz*uz),angle=Math.abs(cross);
+        const entry=distance-halfLength-(other.halfWidth+car.halfWidth*dot)/angle;
+        const clearance=other.halfLength+(car.halfWidth+other.halfWidth*dot)/angle;
+        if(entry<-.3||entry>17||remaining < -clearance-.5)continue;
+        const arrival=entry/Math.max(1,car.speed),theirs=(remaining-clearance)/Math.max(1,other.speed);
+        if(theirs<arrival || theirs===arrival&&car.circuit>other.circuit)
+          goal=Math.min(goal,Math.sqrt(Math.max(0,(entry-.9)*6)));
       }
       function yieldTo(person){
         if(!person)return;

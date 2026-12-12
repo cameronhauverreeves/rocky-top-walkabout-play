@@ -59,9 +59,30 @@ export function streetRuns(name,used,rendered){
   return {length:bestLength,runs:[...forward,...forward.slice().reverse().map(([id,first,last])=>[id,last,first])]};
 }
 const mod=(n,m)=>(n%m+m)%m;
+// Align the model and hitbox to the chord between the axles. A single
+// map segment can be shorter than the wheelbase at a rounded junction.
+const onLoop=(route,d)=>along(route,mod(d,route.length));
 export function routePose(route,station){
-  const at=along(route,mod(station,route.length));
-  return {...at,yaw:Math.atan2(at.nz,-at.nx)};
+  const a=onLoop(route,station-1.15),b=onLoop(route,station+1.15);
+  return {...onLoop(route,station),yaw:Math.atan2(b.x-a.x,b.z-a.z)};
+}
+
+// Sample curvature once, then propagate speed limits backwards by braking
+// distance, including across the loop seam. The runtime lookup is O(1).
+function bendLimits(route){
+  const n=Math.ceil(route.length*2),step=route.length/n;
+  const limits=new Float32Array(n);
+  for(let i=0;i<n;i++){
+    const d=i*step,a=onLoop(route,d-1.5),b=onLoop(route,d+1.5);
+    const turn=Math.acos(Math.max(-1,Math.min(1,a.nx*b.nx+a.nz*b.nz)));
+    limits[i]=Math.min(100,3*3.8/Math.max(.001,turn));
+  }
+  for(let i=2*n-1;i>=0;i--){
+    const j=i%n;
+    limits[j]=Math.min(limits[j],limits[(j+1)%n]+2*3.2*step);
+  }
+  for(let i=0;i<n;i++)limits[i]=Math.sqrt(limits[i]);
+  return limits;
 }
 export function nearestStation(route,x,z){
   let best={dist:Infinity,station:0};
@@ -93,6 +114,26 @@ export function trafficRoutes({rendered}={}){
         if(len>.05)coords.push({x,z,dx:dx/len,dz:dz/len,width:lane});
       }
     }
+    if(!circuits[name]){
+      // Leave the intersection clear. Trim along the survey, since the
+      // last few metres of some streets include a bend or a width change.
+      for(let end=0;end<2;end++){
+        const half=coords.length/2;
+        coords.push(...coords.splice(0,half));
+        let trim=7.5+coords[0].width;
+        while(trim>0){
+          const [a,b]=coords,length=Math.hypot(b.x-a.x,b.z-a.z);
+          if(length>=trim+1){
+            a.x+=a.dx*trim;a.z+=a.dz*trim;
+            break;
+          }
+          // Discard the segment on both approaches, keeping the reverse
+          // lane tangent to the new turning circle.
+          trim-=length;
+          coords.shift();coords.pop();
+        }
+      }
+    }
     const vertices=coords.map((v,i)=>{
       const p=coords[(i+coords.length-1)%coords.length],miter=Math.max(1.0,1+p.dx*v.dx+p.dz*v.dz);
       return [v.x-(p.dz*p.width+v.dz*v.width)/miter,v.z+(p.dx*p.width+v.dx*v.width)/miter];
@@ -100,9 +141,27 @@ export function trafficRoutes({rendered}={}){
     // Round junctions inside the carriageway; cars turn through a short arc.
     const corners=[];
     for(const [i,b] of vertices.entries()){
-      const a=vertices[mod(i-1,vertices.length)],c=vertices[(i+1)%vertices.length];
+      const prev=mod(i-1,vertices.length),next=(i+1)%vertices.length;
+      // Out-and-back streets reverse at a shared centreline point. The
+      // offset normals cancel there, pinching both lanes together for up
+      // to a block. Keep the lanes apart through a half-circle instead.
+      const v=coords[i],p=coords[prev];
+      const terminal=j=>!circuits[name]&&(j===0||j===coords.length/2);
+      if(terminal(i)){
+        const r=v.width;
+        for(let j=0;j<=12;j++){
+          const angle=Math.PI*j/12,side=r*Math.cos(angle),back=-r*Math.sin(angle);
+          corners.push([v.x+v.dx*back+v.dz*side,v.z+v.dz*back-v.dx*side]);
+        }
+        continue;
+      }
       const inset=(p)=>{const dx=p[0]-b[0],dz=p[1]-b[1],d=Math.hypot(dx,dz),f=Math.min(.36,3/Math.max(.01,d));return [b[0]+f*dx,b[1]+f*dz];};
-      const s=inset(a),e=inset(c);
+      // Use the actual ends of the arc, not the cancelled centreline
+      // miter. Otherwise the adjacent corner intrudes into oncoming traffic.
+      const laneEnd=(j,tangent)=>terminal(j)
+        ? [coords[j].x-tangent.dz*tangent.width,coords[j].z+tangent.dx*tangent.width]
+        : vertices[j];
+      const s=inset(laneEnd(prev,p)),e=inset(laneEnd(next,v));
       for(const t of [0,.5,1]){
         const u=1-t;corners.push([u*u*s[0]+2*t*u*b[0]+t*t*e[0],u*u*s[1]+2*t*u*b[1]+t*t*e[1]]);
       }
@@ -110,6 +169,7 @@ export function trafficRoutes({rendered}={}){
     corners.push(corners[0]);
     const route=makePath({name,points:corners});
     route.street=!circuits[name];
+    route.bendLimits=bendLimits(route);
     route.crossings=[];
     for(const w of campusWays){
       if(w.tags?.footway!=='crossing'||w.bridge)continue;

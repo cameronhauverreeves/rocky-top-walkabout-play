@@ -1,4 +1,4 @@
-import {extendCampusTravel,onCampusMap,onQuarryMap,crossesDistrict,trailPoints,quarryLocalTrail,trailLength,trailPosition,regionalBounds,travelSign} from './quarry-connection.js';
+import {extendCampusTravel,onCampusMap,onQuarryMap,crossesDistrict,trailPoints,quarryLocalTrail,trailLength,trailPosition,travelSign} from './quarry-connection.js';
 import {buildings as campusFootprints} from './campus-footprints.js';
 import * as THREE from './three.module.min.js';
 import { campusBuildSteps, landmarks as campusLandmarks } from './campus.js';
@@ -19,7 +19,7 @@ import {districtCover} from './district-ground-cover.js';
 import { hillWalk } from './walk-route.js';
 import { addWalkers } from './walkers.js';
 import { guides as campusGuides } from './guide.js';
-import { drawMap, mapPoint } from './campus-map.js';
+import { drawMap, mapPoint, moveMap } from './campus-map.js';
 import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
 import {createCrashFx} from './crash-fx.js';
@@ -37,7 +37,6 @@ import {routeProgress,createGuideArrows,createGoalBeacon,createWrongWayWatch,wro
 import {rescueSpot} from './rescue.js';
 import {createGuideTips} from './guide-tips.js';
 import {createNoRideZones} from './ride-limits.js';
-import {crashSpeed} from './flight-physics.js';
 import {createCampusWalkerFactory} from './campus-person.js';
 import {createStoryBox} from './story-box.js';
 import {saveChallengeLocation,takeChallengeLocation,readBookmark,writeBookmark,clearBookmark} from './challenge-location.js';
@@ -50,8 +49,9 @@ import {nearbyParkedCars,parkedCarBlocks} from './parked-cars.js';
 import { createTraveler, angleDifference } from './traveler.js';
 import { createFollowCamera } from './follow-camera.js';
 import { createLookControls } from './look-controls.js';
-import { createFlight } from './flight-physics.js';
+import { createFlight, crashSpeed, findLanding } from './flight-physics.js';
 import { advanceDrop, startDrop } from './ground-drop.js';
+import { wallSlide } from './ground-contact.js';
 import { hperId, hperPoint } from './hper.js';
 import { ROBINSON_ID } from './robinson-layout.js';
 import { ROBINSON_DEDICATION } from './robinson-lobby.js';
@@ -161,7 +161,8 @@ let challengeMarker, challengeRunning = false, markerTarget, markerY, lastChalle
 const activityViewer={x:0,y:0,z:0,floorY:0,heading:0,speed:0,travelMode:'walk'};
 let baseFov = 60, flightLift = 0, liftPointer = null;
 let liftPulseTimer;
-let flightPaused = false;
+let windowBlurred = false;
+let restoringGraphics = false;
 let eyeFloor = NaN;
 let active = false;
 let flying = false;
@@ -181,7 +182,7 @@ let toastTimer;
 const cameraPrefsKey = 'rocky-top-walkabout:camera:v1';
 const cameraPrefs = readCameraPreferences();
 const look = createLookControls(canvas, {
-  enabled: () => active && !document.hidden && !document.querySelector('dialog[open]'),
+  enabled: () => active && !windowBlurred && !story.showing && !delivery?.animating && !extras?.onBus && !document.hidden && !document.querySelector('dialog[open]'),
   manualEnabled: () => cameraPrefs.freeLook,
   preferences: () => cameraPrefs,
   onLook: turnView,
@@ -449,16 +450,17 @@ function resetPosition() {
 }
 
 function rescuePlayer() {
-  if (!active || !campus || story.showing || delivery || leavingDistrict) return;
+  if (!active || !campus || story.showing || delivery?.animating || leavingDistrict) return;
   extras?.leave();
   hideaways?.leave();
   const spot = rescueSpot(campus,player,atQuarry,(x,z,y)=>parkedCarBlocks(scene,x,z,y));
   if (!spot) { announce('Couldn’t find a clear landing. Try again in a moment.'); return; }
+  dismissDelivery();
   for (const panel of [mapDialog,helpDialog]) if (panel.open) panel.close();
   releaseControls();
   const restartedRace = challengeRunning && challengeGame.interrupt();
   const yaw = flying ? flight.state.yaw : traveler.motion.yaw;
-  flying = flightPaused = false;
+  flying = false;
   Object.assign(player,{x:spot.x,z:spot.z,floorY:spot.floorY,altitude:0,pitch:restPitch,
     yaw:Number.isFinite(yaw) ? yaw : 0});
   eyeFloor = spot.floorY;
@@ -674,12 +676,13 @@ function frame(now) {
   lastFrame = now;
   // A hit briefly freezes the world so the impact reads, then play resumes.
   const dt = fx ? fx.scaleTime(realDt) : realDt;
-  const unobstructed=document.visibilityState==='visible'&&!document.querySelector('dialog[open]');
+  const unobstructed = get('campus-loader').hidden && (!windowBlurred || !active) &&
+    document.visibilityState==='visible' && !document.querySelector('dialog[open]');
   if (unobstructed&&(active||now-lastBackdropFrame>=100)) {
     const oldX = player.x, oldZ = player.z, oldY = player.altitude;
     const before={x:oldX,y:flying?flight.state.y:player.floorY,z:oldZ};
     if (delivery) animateDelivery(dt);
-    if(active && !extras?.onBus && !delivery?.animating && !story.showing && !(flying && flightPaused))updatePlayer(dt);
+    if(active && !extras?.onBus && !delivery?.animating && !story.showing)updatePlayer(dt);
     else lastBackdropFrame=now;
     if(active && crossesDistrict(atQuarry,player.x,player.z)){
       crossDistrict();
@@ -765,16 +768,24 @@ function frame(now) {
         lastPosition = position;
         refreshHud();
         refreshMaps();
-      } else if (!flying && !riding) refreshInteraction();
+      } else if (!flying) refreshInteraction();
       lastMap = now;
     }
   }
   requestAnimationFrame(frame);
 }
 
-function walkStep(x, z) {
+function walkClear(x,z) {
+  return campus.canStand(x,z,player.floorY) && (!parkedCarBlocks(scene,x,z,player.floorY) ||
+    parkedCarBlocks(scene,player.x,player.z,player.floorY));
+}
+
+function walkStep(x, z, slide = false) {
   if(hideaways?.inside)return hideaways.walk(x,z);
-  if (!campus.canStand(x, z, player.floorY) || parkedCarBlocks(scene,x,z,player.floorY)) return false;
+  if (!walkClear(x,z)) {
+    const along=slide && wallSlide(x,z,x-player.x,z-player.z,walkClear);
+    return along ? walkStep(player.x+along.dx,player.z+along.dz) : false;
+  }
   const nextFloor = campus.surfaceHeight(x, z, player.floorY);
   const rise=nextFloor-player.floorY;
   if (!Number.isFinite(rise)) return false;
@@ -885,9 +896,8 @@ function updatePlayer(dt) {
     const dz = (dropping ? walkAirZ : vz) * h;
     const fromX = player.x, fromZ = player.z;
     const toX = fromX + dx, toZ = fromZ + dz;
-    if(!walkStep(toX,toZ) && dx && dz){
-      // Try the intended line first through angled openings. At a wall
-      // keep the component parallel to it so the player can slide along.
+    if(!walkStep(toX,toZ,true) && dx && dz){
+      // Keep the axis fallback for interior rooms and abrupt terrain changes.
       walkStep(toX,player.z);
       walkStep(player.x,toZ);
     }
@@ -964,26 +974,16 @@ function showFlightProgress() {
 }
 
 function landingSpot() {
-  // Over a roof or the river, favor the nearest walkable ground in the direction of travel.
-  for (let radius=0; radius<=180; radius+=4) {
-    const samples = radius===0 ? 1 : Math.max(10,Math.ceil(radius*.35));
-    for (let i=0;i<samples;i++) {
-      const a = flight.state.yaw+2*Math.PI*i/samples;
-      const x = player.x-radius*Math.sin(a), z = player.z-radius*Math.cos(a);
-      const floorY=campus.landingHeight?.(x,z,flight.state.y);
-      if (!campus.canStand(x,z,floorY)) continue;
-      const ceiling=campus.flightCeiling?.(x,z,floorY);
-      if (ceiling===undefined || flight.state.y<ceiling) return {x,z,floorY:floorY ?? campus.surfaceHeight(x,z)};
-    }
-  }
-  const nearest = landmarks.reduce((a,b) => Math.hypot(a.viewX-player.x,a.viewZ-player.z) <
-    Math.hypot(b.viewX-player.x,b.viewZ-player.z) ? a : b);
-  return {x:nearest.viewX,z:nearest.viewZ,floorY:campus.surfaceHeight(nearest.viewX,nearest.viewZ,nearest.viewY)};
+  const cars=traffic?.targets() ?? [];
+  const blocked=(x,z,y)=>crossesDistrict(atQuarry,x,z) || parkedCarBlocks(scene,x,z,y) ||
+    cars.some(car=>Math.abs(y-car.y)<2 && Math.hypot(car.x-x,car.z-z)<(car.halfLength??2.4)+.35);
+  return findLanding(campus,player,flight.state,blocked) ??
+    rescueSpot(campus,player,atQuarry,blocked);
 }
 
 function setTravelMode(mode, {heldId, target} = {}) {
-  if (!renderer || mode === travelMode() || story.showing || delivery?.animating) return;
-  extras?.leave();
+  if (!renderer || mode === travelMode() || story.showing || delivery?.animating || traveler.recovering) return;
+  if (extras?.onBus) { announce('Exit the shuttle first'); return; }
   if (hideaways?.inside && mode!=='walk') { announce('Step outside first');return; }
   if (mode === 'fly' && !challengeGame.flightUnlocked) { showFlightProgress(); return; }
   let pickup;
@@ -1002,6 +1002,7 @@ function setTravelMode(mode, {heldId, target} = {}) {
         refreshInteraction();
         return;
       }
+      extras?.leave();
       if(pickup.occupied)extras?.theft(pickup);
       Object.assign(player,{x:pickup.x,z:pickup.z,floorY:pickup.y,yaw:pickup.yaw});
       eyeFloor = pickup.y;
@@ -1033,18 +1034,20 @@ function setTravelMode(mode, {heldId, target} = {}) {
     }
   }
   if (flying && mode !== 'fly') {
-    Object.assign(player,landingSpot());
+    const spot = landingSpot();
+    if (!spot) { announce('No clear landing here. Try a little farther ahead.'); return; }
+    Object.assign(player,{x:spot.x,z:spot.z,floorY:spot.floorY});
     eyeFloor = player.floorY;
     player.yaw = flight.state.yaw;
     player.pitch = .02;
     resetTraveler();
   }
   if (mode === 'fly') {
+    extras?.leave();
     if(guided)stopGuidedWalk();
     const speed = Math.max(0,traveler.motion.speed);
     flight.launch(player,{speed,yaw:traveler.motion.yaw});
     player.fallSpeed = null;
-    flightPaused = false;
     player.pitch = -.24;
     orbitHold = 0;
     message = touchQuery.matches ? 'Steer with your thumb · Push fully forward to boost' : '← → to bank · Space to climb · Q to dive';
@@ -1107,8 +1110,8 @@ function updateFlightReward() {
 function flyOverDestination(){
   if(!campus)return;
   if(!challengeGame.flightUnlocked){ showFlightProgress();return; }
-  parkBeforeTravel();
   pauseChallenge();
+  parkBeforeTravel();
   stopGuidedWalk();
   if(mapDialog.open)mapDialog.close();
   start(false);
@@ -1124,7 +1127,7 @@ function flyOverDestination(){
   Object.assign(player,{x,z,yaw:Math.atan2(x-lookX,z-lookZ),pitch:Math.atan2(lookY-eye,Math.hypot(x-lookX,z-lookZ)),floorY:ground,altitude:eye-1.72-ground});
   traveler.reset(player.yaw);
   flight.launch(player,{y:eye-1.72,yaw:player.yaw,speed:0,hover:true});
-  flightPaused=false;orbitHold=0;centering=null;followHeading=true;throttleHeld=false;followCamera.reset();
+  orbitHold=0;centering=null;followHeading=true;throttleHeld=false;followCamera.reset();
   eyeFloor=ground;updateMode();refreshHud();refreshMaps();renderFrame();canvas.focus({preventScroll:true});
 }
 
@@ -1298,10 +1301,13 @@ function refreshHud() {
 }
 
 let mapLookup;
+function canInteract() {
+  return !flying && !traveler.recovering && player.fallSpeed == null && !story.showing && !delivery?.animating;
+}
 function refreshInteraction() {
   let action = '', exchange;
   promptedRide = null;
-  if (active && !delivery?.animating && !flying) {
+  if (active && canInteract()) {
     exchange = nearbyExchange();
     const postcard = nearbyPostcard();
     const extraAction = !riding && !hideaways?.inside && extras?.prompt();
@@ -1337,6 +1343,10 @@ function locateOnMap(x,z,title,showDistance=false) {
 
 function syncChallengeTravel() {
   get('map-travel-actions').hidden = challengeRunning;
+  if (!district) {
+    get('district-travel').querySelector('span').textContent = challengeRunning ? 'Pause challenge and visit' : 'Go there now';
+    get('map-regional-route').querySelector('span').textContent = challengeRunning ? 'Pause and start at Henley Bridge' : 'Start at Henley Bridge';
+  }
   get('home-button').hidden = challengeRunning;
   get('map-instructions-text').textContent = challengeRunning
     ? 'The flag marks your objective. Select a building or landmark to locate it on the map.'
@@ -1349,7 +1359,8 @@ function syncChallengeTravel() {
 function refreshMaps() {
   const objective = challengeRunning ? challengeGame.target : null;
   const route=objective ? challengeBoard.mapRoute : (trailDestination ? regionalArrows : guided?.points);
-  const regional=!district&&Boolean(trailDestination||player.x>1100||player.z>800);
+  const regional=!district&&Boolean(trailDestination || player.x>1100 || player.z>800 ||
+    (objective && challengeGame.active.id==='late-for-class' && challengeGame.active.step===0));
   if(regional!==Boolean(fullMapView.regional)){
     fullMapView.regional=regional;
     Object.assign(fullMapView,regional?{cx:230,cz:1050,zoom:1}:district?.mapCenter??{cx:25,cz:75,zoom:1});
@@ -1358,7 +1369,8 @@ function refreshMaps() {
   const parkedRides = sharedRides?.parked();
   drawMap(miniCanvas, landmarks, player, visited, selected, { district:district?.map, flying, regional, route, objective, parkedRides });
   if (!mapDialog.open) return;
-  drawMap(mapCanvas, landmarks, player, visited, selected, { ...fullMapView, aerial: mapAerial, route, objective, parkedRides });
+  const positions=drawMap(mapCanvas, landmarks, player, visited, selected, { ...fullMapView, aerial: mapAerial, route, objective, parkedRides });
+  if (!positions) return;
   if (mapLookup) {
     const {x,y} = mapPoint(mapCanvas,landmarks,mapLookup.x,mapLookup.z,fullMapView);
     const pin = get('map-lookup');
@@ -1373,12 +1385,11 @@ function refreshMaps() {
     pin.style.left = x + 'px';
     pin.style.top = y + 'px';
   }
-  const positions=landmarks.map(stop=>mapPoint(mapCanvas, landmarks, stop.x, stop.z, fullMapView));
-  district?.map.spaceMarkers(positions);
   for (const [i,stop] of landmarks.entries()) {
     const button = mapMarkers.get(stop.id);
     if (!button) continue;
-    const { x, y } = positions[i];
+    const { x, y, hidden } = positions[i];
+    button.hidden = hidden;
     button.style.left = x + 'px';
     button.style.top = y + 'px';
     button.classList.toggle('selected', selected === stop.id);
@@ -1393,17 +1404,17 @@ function openChallenges(result) {
 
 function playChallenge(challenge, restart = false, restored = false) {
   if (!campus || district || !challenge) return;
-  hideaways?.leave();
-  story.cancel();
-  if(guideTips.active==='walk')guideTips.stop();
-  extras?.leave();
-  dismissDelivery();
   const resume = !restart && challengeGame.active?.id === challenge.id;
   challengeBoard.dialog.close();
   if (resume && challengeRunning) {
     canvas.focus({preventScroll:true});
     return;
   }
+  hideaways?.leave();
+  story.cancel();
+  if(guideTips.active==='walk')guideTips.stop();
+  extras?.leave();
+  dismissDelivery();
   if (!resume) {
     if(challengeRunning)rememberJourney();
     if(restart)clearBookmark(challengeStorage,challenge.id);
@@ -1411,9 +1422,10 @@ function playChallenge(challenge, restart = false, restored = false) {
   }
   // A delivery is always resumed where it was paused, even if free roam
   // has taken the player across campus in the meantime.
-  if (!restored && !restart && (resume || challengeGame.active.step)) {
+  const inProgress = challengeGame.active.step > 0 || challengeGame.target?.resuming;
+  if (!restored && !restart && (resume || inProgress)) {
     const saved=readBookmark(challengeStorage,challengeGame.active);
-    if(!restorePose(saved) && challengeGame.active.step)challengeGame.active.assisted=true;
+    if(!restorePose(saved) && inProgress)challengeGame.active.assisted=true;
   }
   stopGuidedWalk();
   challengeRunning = true;
@@ -1670,7 +1682,8 @@ function updateChallenge(now, frameDt) {
   handleChallengeEvent(challengeGame.update({x:player.x,z:player.z,y:player.floorY,
     mode:flying?'fly':riding?rideType:'walk',dt,frameDt,
     rideId:riding && rideType==='scooter'?sharedRides.held?.id:null,
-    grounded:player.fallSpeed==null && (!chased?.chase || (!traveler.recovering && !extras?.onBus)),
+    grounded:player.fallSpeed==null && !traveler.recovering && !extras?.onBus,
+    heightAt:(x,z)=>campus.surfaceHeight(x,z),
     heading:traveler.motion.yaw,speed:traveler.motion.speed,
     targetHeight:chased?.chase && markerTarget===chased ? markerY : undefined,
     surface:challengeGame.active?.id==='floor-lava'?campus.bikeSurface(player.x,player.z,player.floorY):null}), chased);
@@ -1689,7 +1702,7 @@ function interactionPose() {
 let lastBookmark=0;
 function rememberJourney(){
   lastBookmark=performance.now();
-  if(!challengeRunning||district||!campus||hideaways?.inside||extras?.onBus||player.fallSpeed!=null)return;
+  if(!challengeRunning||district||!campus||hideaways?.inside||extras?.onBus||traveler.recovering||player.fallSpeed!=null)return;
   const {x,z,floorY,yaw,pitch,altitude}=player;
   if(challengeGame.active?.step || challengeGame.target?.chasing)challengeGame.save();
   writeBookmark(challengeStorage,challengeGame.active,{x,z,floorY,yaw,pitch,altitude,
@@ -1697,7 +1710,15 @@ function rememberJourney(){
 }
 function saveActiveJourney() {
   rememberJourney();
-  if (extras?.onBus || hideaways?.inside)return;
+  // Keep the last safe checkpoint during a crash or a fall. A reload
+  // shouldn't restore the pose inside the obstacle or in the air.
+  if (extras?.onBus || hideaways?.inside || traveler?.recovering || player.fallSpeed!=null) {
+    if (!district && !leavingDistrict) {
+      const safe = challengeRunning && challengeGame.active && readBookmark(challengeStorage,challengeGame.active);
+      saveChallengeLocation(tabStorage,location.href,challengeGame.active,safe);
+    }
+    return;
+  }
   if (riding && !leavingDistrict && player.fallSpeed == null) sharedRides.remember(parkingPose());
   if (!campus || district || leavingDistrict) return;
   const {x,z,floorY,yaw,pitch,altitude} = player;
@@ -1718,18 +1739,26 @@ function restorePose(pose){
   const {x,z,floorY,yaw,pitch,heading,altitude,mode} = pose;
   const {minX,maxX,minZ,maxZ} = campus.bounds;
   if (x<minX || x>maxX || z<minZ || z>maxZ || crossesDistrict(false,x,z)) return false;
+  // A previous version of the map can leave a bookmark inside a solid
+  // object. Validate the destination before parking the current ride.
+  const airborne = mode === 'fly' && challengeGame.flightUnlocked;
+  const ground = campus.groundHeight(x,z);
+  const support = campus.surfaceHeight(x,z,floorY);
+  if (!Number.isFinite(ground) || !Number.isFinite(support)) return false;
+  if (!airborne && (!campus.canStand(x,z,support) || parkedCarBlocks(scene,x,z,support))) return false;
   if(active)parkBeforeTravel();
   Object.assign(player,{x,z,yaw:heading,pitch,floorY,altitude});
   resetTraveler();
-  flying = mode === 'fly' && challengeGame.flightUnlocked;
+  flying = airborne;
+  if (sharedRides.held && sharedRides.held.id !== pose.rideId) sharedRides.releaseHeld();
   if (pose.rideId && !sharedRides.held) sharedRides.restore(pose.rideId,pose);
   const carried = sharedRides.held;
   riding = (mode === 'scooter' || mode === 'bike') && carried?.kind === mode && carried.id === pose.rideId;
   if (riding) rideType = mode;
-  if (flying) flight.launch(player,{y:campus.groundHeight(x,z)+altitude,yaw:heading,hover:true});
+  else sharedRides.releaseHeld();
+  if (flying) flight.launch(player,{y:ground+altitude,yaw:heading,hover:true});
   else {
     player.altitude = 0;
-    const support = campus.surfaceHeight(x,z,floorY);
     if (floorY > support + .12) startDrop(player);
     else player.floorY = support;
   }
@@ -1756,7 +1785,7 @@ function showPanel(dialog) {
   if (!dialog.open) dialog.showModal();
   syncSoundPause();
   if (dialog === mapDialog || dialog === helpDialog)
-    dialog.querySelector('[data-rescue]').hidden = !active || !campus || story.showing || Boolean(delivery);
+    dialog.querySelector('[data-rescue]').hidden = !active || !campus || story.showing || Boolean(delivery?.animating);
   if (dialog === mapDialog) refreshMaps();
 }
 
@@ -1829,11 +1858,15 @@ function startRegionalRoute(){
   mapDialog.close();
   const path=atQuarry?[...quarryLocalTrail].reverse():trailPoints;
   const direction=atQuarry?'campus':'quarry';
-  const wasFlying=flying,speed=wasFlying?flight.state.speed:0;
-  parkBeforeTravel();
+  // Keep the rider's vehicle for the long trip. Arrive at rest facing
+  // the route, so a boost or a drift can't carry over into the first turn.
+  extras?.leave();
+  hideaways?.leave();
+  stopGuidedWalk();
+  arriveAtRouteStart(path);
+  if (flying) flight.launch(player,{yaw:player.yaw,y:campus.flightFloor(player.x,player.z)+15,hover:true});
   updateMode();
-  arriveAtRouteStart(path);start(false);
-  if(wasFlying)flight.launch(player,{yaw:player.yaw,y:campus.flightFloor(player.x,player.z)+15,speed});
+  start(false);
   setTrailDestination(direction);refreshHud();refreshMaps();renderFrame();canvas.focus({preventScroll:true});
 }
 get('quarry-race').addEventListener('click',()=>{
@@ -1868,8 +1901,9 @@ function arriveAtRouteStart(points) {
 }
 function startGuidedWalk(destination='ayres') {
   if (!campus) return;
-  parkBeforeTravel();
   pauseChallenge();
+  parkBeforeTravel();
+  stopGuidedWalk();
   if (mapDialog.open) mapDialog.close();
   start(false);
   flying=riding=false;
@@ -1906,36 +1940,57 @@ function updateGuidedWalk() {
 get('map-walk').addEventListener('click',()=>startGuidedWalk());
 get('map-neyland').addEventListener('click',()=>startGuidedWalk('neyland'));
 get('end-route').addEventListener('click',()=>{stopGuidedWalk();refreshMaps();});
-function changeMapZoom(factor) {
-  fullMapView.zoom = Math.min(8, Math.max(1, fullMapView.zoom * factor));
-  if (fullMapView.zoom === 1) Object.assign(fullMapView, district ? district.mapCenter : fullMapView.regional?{cx:230,cz:1050}:{cx:25,cz:75});
+function changeMapZoom(factor,from,to) {
+  moveMap(mapCanvas,fullMapView,factor,from,to);
   refreshMaps();
 }
 get('zoom-in').addEventListener('click', () => changeMapZoom(1.6));
 get('zoom-out').addEventListener('click', () => changeMapZoom(1 / 1.6));
-get('zoom-home').addEventListener('click', () => changeMapZoom(0));
-mapDialog.addEventListener('wheel', event => {
-  if (!get('full-map').contains(event.target)) return;
-  event.preventDefault();
-  changeMapZoom(event.deltaY < 0 ? 1.16 : 1 / 1.16);
-}, { passive:false });
-let mapDrag = null;
+get('zoom-home').addEventListener('click', () => {
+  mapLookup=null;
+  get('map-lookup').hidden=true;
+  changeMapZoom(0);
+});
 const mapOverlay = get('map-markers');
+const pointers = new Map();
+let mapMoved = false;
+function mapContact(event) {
+  const box=mapCanvas.getBoundingClientRect();
+  return {x:event.clientX-box.left,y:event.clientY-box.top};
+}
+function mapGesture() {
+  const [a,b]=pointers.values();
+  return b ? {x:(a.x+b.x)/2,y:(a.y+b.y)/2,span:Math.max(8,Math.hypot(a.x-b.x,a.y-b.y))} : a;
+}
+mapDialog.addEventListener('wheel', event => {
+  if (!get('full-map').contains(event.target) || !event.deltaY) return;
+  event.preventDefault();
+  const step=event.deltaMode ? Math.sign(event.deltaY) : THREE.MathUtils.clamp(event.deltaY/70,-1,1);
+  changeMapZoom(1.16**(-step),mapContact(event));
+}, { passive:false });
 mapOverlay.addEventListener('pointerdown', event => {
-  if (event.target !== mapOverlay || event.button !== 0 || fullMapView.zoom === 1) return;
-  mapDrag = { id:event.pointerId, x:event.clientX, y:event.clientY };
-  mapOverlay.setPointerCapture(event.pointerId);
+  if (event.button!==0 || pointers.size>=2) return;
+  mapMoved=pointers.size>0;
+  pointers.set(event.pointerId,mapContact(event));
+  event.target.setPointerCapture(event.pointerId);
 });
 mapOverlay.addEventListener('pointermove', event => {
-  if (mapDrag?.id !== event.pointerId) return;
-  const b = district?.map.bounds ?? (fullMapView.regional?regionalBounds:geography.geoMeta.bounds);
-  const scale = Math.min(mapCanvas.clientWidth / (b.maxX-b.minX),mapCanvas.clientHeight / (b.maxZ-b.minZ)) * fullMapView.zoom;
-  fullMapView.cx = THREE.MathUtils.clamp(fullMapView.cx - (event.clientX - mapDrag.x) / scale, b.minX, b.maxX);
-  fullMapView.cz = THREE.MathUtils.clamp(fullMapView.cz - (event.clientY - mapDrag.y) / scale, b.minZ, b.maxZ);
-  Object.assign(mapDrag,{x:event.clientX,y:event.clientY});
-  refreshMaps();
+  if (!pointers.has(event.pointerId)) return;
+  const before=mapGesture(), point=mapContact(event);
+  if (!mapMoved && Math.hypot(point.x-before.x,point.y-before.y)<5) return;
+  mapMoved=true;
+  pointers.set(event.pointerId,point);
+  const after=mapGesture();
+  changeMapZoom(before.span ? after.span/before.span : 1,before,after);
 });
-mapOverlay.addEventListener('lostpointercapture', () => { mapDrag = null; });
+for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+  mapOverlay.addEventListener(type,event=>pointers.delete(event.pointerId));
+}
+// A gesture that starts on a landmark must never fast-travel on release.
+mapOverlay.addEventListener('click',event=>{
+  if (mapMoved && event.detail) event.stopPropagation();
+},true);
+mapDialog.addEventListener('close',()=>pointers.clear());
 for (const style of ['streets', 'aerial']) {
   get('map-' + style).addEventListener('click', () => {
     mapAerial = style === 'aerial';
@@ -1952,7 +2007,14 @@ for(const b of campusFootprints.filter(b=>buildingName(b)&&exteriorProfiles[b.id
   link.target='_blank';link.rel='noopener noreferrer';li.append(link);referenceList.append(li);
 }
 function visitBuilding(id, entrance) {
-  if(id==='quarry-trail') { get('district-travel').click(); return; }
+  if(id==='quarry-trail') {
+    get('building-select').value = '';
+    if (challengeRunning) {
+      const [x,z]=trailPoints[0];
+      locateOnMap(x,z,'Route to Quarry Trail · Henley Bridge');
+    } else get('district-travel').click();
+    return;
+  }
   if (challengeRunning) {
     const pin = id === 'neyland-west' ? westTowerPoint(-14) : id === 'union-bus' ? [121,-101] : null;
     const entry = pin ? {x:pin[0], z:pin[1]} : directory.find(row => row.id === id);
@@ -1993,8 +2055,8 @@ function visitBuilding(id, entrance) {
   arriveAtBuilding(view,message);
 }
 function arriveAtBuilding(view,message) {
-  parkBeforeTravel();
   pauseChallenge();
+  parkBeforeTravel();
   stopGuidedWalk();
   if (mapDialog.open) mapDialog.close();
   start(false);
@@ -2038,7 +2100,7 @@ for (const button of document.querySelectorAll('[data-rescue]')) button.addEvent
 get('help-button').addEventListener('click', () => showPanel(helpDialog));
 
 function syncSoundPause() {
-  const paused = !active || document.hidden || Boolean(document.querySelector('dialog[open]'));
+  const paused = !active || restoringGraphics || windowBlurred || document.hidden || Boolean(document.querySelector('dialog[open]'));
   audio.setPaused(paused);
   if (paused) showSoundCue('');
 }
@@ -2069,13 +2131,14 @@ function refreshSoundButton() {
 function saveSound() {
   try { localStorage.setItem(atmosphereKey, JSON.stringify({soundOn, volume, soundDirections})); } catch {}
 }
-soundButton.addEventListener('click', () => {
+soundButton.addEventListener('click', event => {
   soundOn = !soundOn;
   if (soundOn && volume === 0) { volume = defaultVolume; audio.setVolume(volume); }
   audio.setMuted(!soundOn);
   if (soundOn) enableSoundAfterGesture();
   refreshSoundButton();
   saveSound();
+  if (active && event.detail) canvas.focus({preventScroll:true});
 });
 get('sound-directions').addEventListener('change', event => {
   soundDirections = event.target.checked;
@@ -2177,14 +2240,15 @@ for (const [id,direction] of [['fly-up',1],['fly-down',-1]]) {
 }
 function rollInFlight() {
   if (!flying) return;
-  const turn = Number(keys.has('KeyD'))-Number(keys.has('KeyA'))+stick.x;
+  const turn = Number(keys.has('KeyD') || keys.has('ArrowRight')) -
+    Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stickAxis(stick.x);
   const direction = Math.abs(turn)>.15 ? Math.sign(turn) : flight.state.bank>.08 ? -1 : 1;
   if (!flight.roll(direction) && !flight.state.roll) announce('Gain a little speed and height to roll.');
 }
 get('fly-roll').addEventListener('click',rollInFlight);
 function inspectNearby(ride = promptedRide) {
-  if (delivery?.animating || story.showing) return;
-  if(!riding && !flying && (extras?.onBus || extras?.playing || hideaways?.inside || (!nearbyExchange()&&!nearbyPostcard())) &&
+  if (!canInteract()) return;
+  if(!riding && (extras?.onBus || extras?.playing || hideaways?.inside || (!nearbyExchange()&&!nearbyPostcard())) &&
      (hideaways?.inside ? hideaways.interact() : extras?.interact() || hideaways?.interact())){
     refreshHud();refreshMaps();canvas.focus({preventScroll:true});return;
   }
@@ -2239,7 +2303,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
 }
 
 window.addEventListener('keydown', (event) => {
-  if (get('app').inert || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (get('app').inert || windowBlurred || event.altKey || event.ctrlKey || event.metaKey) return;
   if (story.showing && !document.querySelector('dialog[open]')) {
     if(event.code==='Escape') story.skip();
     else if (['KeyE','Enter','NumpadEnter','Space'].includes(event.code) && !event.repeat) story.advance();
@@ -2300,8 +2364,15 @@ window.addEventListener('keydown', (event) => {
     setTravelMode(riding && rideType===mode ? 'walk' : mode);
     event.preventDefault();
   } else if (movementKeys.has(event.code)) {
+    // A held key must not reactivate the throttle after a dialog or a tab switch.
+    if (event.repeat && !keys.has(event.code)) { event.preventDefault(); return; }
+    if (delivery?.animating || extras?.onBus) return;
     if (event.code === 'Space' && ((!flying && !riding) || event.target.closest('button, a'))) return;
     event.preventDefault();
+    // After using the toolbar or closing a menu, movement hands keyboard
+    // focus back to the scene so Space brakes instead of reopening a panel.
+    if (document.activeElement !== canvas && event.code !== 'Space' && !event.code.startsWith('Shift'))
+      canvas.focus({preventScroll:true});
     keys.add(event.code);
   }
 });
@@ -2314,10 +2385,23 @@ function releaseControls() {
   clearFlightLift();
   if (player.fallSpeed == null) traveler?.stop();
 }
-window.addEventListener('blur', () => {flightPaused=true; releaseControls();});
-window.addEventListener('focus', () => {flightPaused=false;});
+// A background window can still receive animation frames. Stop the same
+// clock for Davy, the chase, traffic, and the audio until control returns.
+window.addEventListener('blur', () => {
+  windowBlurred = true;
+  lastChallengeTick = undefined;
+  releaseControls();
+  syncSoundPause();
+});
+window.addEventListener('focus', () => {
+  windowBlurred = false;
+  lastFrame = 0;
+  lastChallengeTick = undefined;
+  syncSoundPause();
+});
 document.addEventListener('visibilitychange', () => {
   lastChallengeTick = undefined;
+  lastFrame = 0;
   if (document.hidden) { student?.persist(); saveActiveJourney(); releaseControls(); }
   syncSoundPause();
 });
@@ -2363,6 +2447,47 @@ touchQuery.addEventListener('change', () => {
   refreshLookHints();
 });
 
+
+// Mobile browsers can evict WebGL while a tab is in the background.
+// Three restores its resources first. Rebuild the one-shot shadow map and
+// draw a frame before we let a timer, the rider or the traffic move again.
+function watchGraphicsContext() {
+  const loader=get('campus-loader'), retry=get('loading-retry');
+  let timeout;
+  canvas.addEventListener('webglcontextlost', event=>{
+    event.preventDefault();
+    if (!loader.hidden || restoringGraphics) return;
+    restoringGraphics=true;
+    lastChallengeTick=undefined;
+    student?.persist();
+    saveActiveJourney();
+    releaseControls();
+    syncSoundPause();
+    get('app').inert=true;
+    loader.classList.remove('loader-finishing');
+    loader.hidden=loader.inert=false;
+    get('loading-meter').hidden=get('loading-percent').hidden=true;
+    get('loading-stage').textContent='Restoring the campus view…';
+    timeout=setTimeout(()=>{
+      get('loading-stage').textContent='The 3D view is taking a while to return.';
+      retry.textContent='Reload game';
+      retry.onclick=event=>{event.preventDefault();location.reload();};
+      retry.hidden=false;
+    },8000);
+  });
+  canvas.addEventListener('webglcontextrestored', ()=>{
+    if (!restoringGraphics) return;
+    renderer.shadowMap.needsUpdate=true;
+    resize();
+    clearTimeout(timeout);
+    retry.hidden=loader.hidden=loader.inert=true;
+    restoringGraphics=get('app').inert=false;
+    lastFrame=0;
+    lastChallengeTick=undefined;
+    syncSoundPause();
+    if (active && !story.showing && !document.querySelector('dialog[open]')) canvas.focus({preventScroll:true});
+  });
+}
 
 export async function startGame(showStage) {
   await showStage(18, atQuarry ? 'Opening Quarry Trail' : 'Opening Rocky Top');
@@ -2443,6 +2568,7 @@ export async function startGame(showStage) {
   new ResizeObserver(resize).observe(stage);
   if (campus) {
     renderFrame();
+    watchGraphicsContext();
     requestAnimationFrame(frame);
   }
   return Boolean(campus);

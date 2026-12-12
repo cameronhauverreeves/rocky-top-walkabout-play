@@ -627,9 +627,6 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 @media (max-width: 445px) {
   .brand-location { display: none; }
 }
-@media (max-width: 380px) {
-  #help-button .icon-help { display: none; }
-}
 @media (max-width: 350px) {
   .brand-icon { display: none; }
 }

@@ -348,5 +348,6 @@ export function createStudentRiders(T,scene,campus,{isClaimed,canTake,tryClaim})
   }
   update(0,campus.spawn);
   return {update,nearby,take,targets:()=>visibleTargets,crash(id,side,impact){const a=actors.find(r=>r.id===id);return a?crash(a,side,impact):false;},
-    get riders(){return actors.filter(a=>a.occupied).map(a=>a.ride);}};
+    // Scooter heist guidance should only offer rides that can be taken.
+    get riders(){return actors.filter(a=>a.occupied&&!a.crash).map(a=>a.ride);}};
 }

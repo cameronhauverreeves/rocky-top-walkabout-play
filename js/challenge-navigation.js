@@ -125,8 +125,21 @@ export function createChallengeNavigation(canStand = () => true) {
   // Lazy, independent caches keep changing rides from invalidating the
   // pedestrian tree or leaving a rider on the last pedestrian route.
   const walk = planner(canStand,false), ride = planner(canStand,true);
-  return (origin,target,requireStartLine = false,mode = 'walk') =>
-    (mode === 'scooter' || mode === 'bike' ? ride : walk)(origin,target,requireStartLine);
+  return (origin,target,requireStartLine = false,mode = 'walk') => {
+    if (requireStartLine && onStartGrid(origin,target)) return [origin,target.route.at(-1)];
+    return (mode === 'scooter' || mode === 'bike' ? ride : walk)(origin,target,requireStartLine);
+  };
+}
+
+// Already lined up between the staging point and the stripe. Routing to
+// the back of the grid here would show overlapping arrows in both directions.
+export function onStartGrid([x,z],target) {
+  const dx=target.x-x,dz=target.z-z;
+  const sine=Math.sin(target.heading),cosine=Math.cos(target.heading);
+  const ahead=dx*sine+dz*cosine;
+  const [sx,sz]=target.route[0];
+  return ahead>0 && ahead<=Math.hypot(target.x-sx,target.z-sz) &&
+    Math.abs(dx*cosine-dz*sine)<=target.radius;
 }
 
 // The start gate is just across the scene boundary. Join the driveways

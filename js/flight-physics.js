@@ -6,6 +6,28 @@ const floorClearance = 2.1;
 // fast enough and Davy hits and rolls, slower and he simply touches down.
 export const crashSpeed = 8;
 
+// Sample a footprint, not just the point between Davy's feet. Prefer a short
+// sidestep over teleporting across a street when a pole or a car is below.
+export function findLanding(campus, player, flight, blocked) {
+  const footprint = [[0,0],[.36,0],[-.36,0],[0,.36],[0,-.36]];
+  for (let radius=0; radius<=180; radius+=radius<4 ? 1 : 4) {
+    const samples = radius===0 ? 1 : Math.max(12,Math.ceil(radius*.35));
+    for (let i=0;i<samples;i++) {
+      const a = flight.yaw+2*Math.PI*i/samples;
+      const x = player.x-radius*Math.sin(a), z = player.z-radius*Math.cos(a);
+      const floorY = campus.landingHeight?.(x,z,flight.y) ?? campus.surfaceHeight(x,z,flight.y);
+      if (!Number.isFinite(floorY) || floorY>flight.y+.35) continue;
+      const clear = footprint.every(([dx,dz])=>{
+        const px=x+dx,pz=z+dz,y=campus.surfaceHeight(px,pz,floorY);
+        if (!Number.isFinite(y) || Math.abs(y-floorY)>.4 || !campus.canStand(px,pz,y) || blocked(px,pz,y)) return false;
+        const roof=campus.flightCeiling?.(px,pz,y);
+        return roof===undefined || (roof>=y+1.9 && flight.y<roof);
+      });
+      if (clear) return {x,z,floorY};
+    }
+  }
+}
+
 export function createFlight(campus) {
   const {minX,maxX,minZ,maxZ} = campus.bounds;
   const state = {y:0,yaw:0,pitch:0,bank:0,speed:0,boost:0,hover:false,roll:0};
@@ -27,7 +49,11 @@ export function createFlight(campus) {
     ceiling = Math.max(260,campus.groundHeight(player.x,player.z)+230,state.y);
     coveredFloor = player.floorY;
     clearance = state.y-campus.flightFloor(player.x,player.z);
-    underCover = preset.y === undefined && (clearance < -3 || campus.flightCeiling?.(player.x,player.z,coveredFloor)>state.y+1.9);
+    // A reload keeps its altitude. Recover the passage as well, including
+    // when the pilot was already touching the headroom limit at save time.
+    const cap = campus.flightCeiling?.(player.x,player.z,coveredFloor);
+    underCover = ((clearance < -1.9 && state.y-clearance > coveredFloor+3) || cap >= state.y+1.9) &&
+      (preset.y === undefined || campus.canStand(player.x,player.z,coveredFloor));
     player.altitude = state.y-campus.groundHeight(player.x,player.z);
   }
 
@@ -62,7 +88,9 @@ export function createFlight(campus) {
     stickPitch += (lift*(lift>0?.69:.84)-stickPitch)*blend(2.7,h);
     const ground = floorAt(player.x,player.z);
     const underside=underCover ? campus.flightCeiling?.(player.x,player.z,coveredFloor) : undefined;
-    const headroom=underside===undefined ? Infinity : Math.max(0,underside-ground-1.95);
+    const upperLimit = underCover ? Math.max(ground,underside!==undefined ?
+      underside-1.95 : campus.flightFloor(player.x,player.z)-2.4) : Infinity;
+    const headroom = upperLimit-ground;
     const margin = Math.min(headroom,floorClearance*(1-launching));
     let liftSpeed = Math.max(state.speed,12)*Math.sin(stickPitch) + 13*launching;
     const forwardSpeed = state.speed*Math.cos(state.pitch);
@@ -81,8 +109,7 @@ export function createFlight(campus) {
     if (!strike && lift < -.4 && !underCover && launching === 0 && nextY <= ground+margin+.15 && verticalSpeed < .5)
       strike = {speed:Math.hypot(forwardSpeed,verticalSpeed),dx:fx,dz:fz,y:ground};
     if (underCover) {
-      const roof = campus.flightFloor(player.x,player.z);
-      state.y = Math.min(nextY,Math.max(ground,underside!==undefined ? underside-1.95 : roof-2.4));
+      state.y = Math.min(nextY,upperLimit);
       if (state.y < nextY) verticalSpeed = Math.min(0,verticalSpeed);
     } else state.y = nextY;
     if ((state.y >= ceiling && verticalSpeed>0) || (state.y <= ground+margin && verticalSpeed<0)) verticalSpeed = 0;
@@ -139,7 +166,7 @@ export function createFlight(campus) {
     lift=clamp(lift,-1,1); boost=clamp(Number(boost),0,1);
     const elapsed = Math.min(.12,dt);
     const steps = Math.ceil(elapsed*90);
-    for(let i=0;i<steps;i++) step(player,elapsed/steps,throttle,turn,lift,boost);
+    for(let i=0;i<steps && !strike;i++) step(player,elapsed/steps,throttle,turn,lift,boost);
     player.altitude = state.y-campus.groundHeight(player.x,player.z);
     clearance = state.y-campus.flightFloor(player.x,player.z);
     if (rollDirection) {

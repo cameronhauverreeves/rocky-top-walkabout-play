@@ -1,4 +1,5 @@
 import { startDrop, advanceDrop, supportBelow } from './ground-drop.js';
+import { wallSlide } from './ground-contact.js';
 
 // Distances in metres, time in seconds. The bike faces its local negative Z.
 const wheelbase = 1.06;
@@ -60,7 +61,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     let rise = supported ? clamp((front-rear)/wheelbase,-.65,.65) : 0;
     // Independently leveled paths can put one wheel on a lip. Use the local
     // terrain grade for traction there, keeping the actual wheel heights for display.
-    if (electric && supported && motion.surface !== 'steps' && campus.groundHeight &&
+    if (supported && motion.surface !== 'steps' && campus.groundHeight &&
         Math.abs(front+rear-2*player.floorY) > .16) {
       const frontGround=campus.groundHeight(player.x+dx,player.z+dz);
       const rearGround=campus.groundHeight(player.x-dx,player.z-dz);
@@ -114,7 +115,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     if (heightChange <= tolerance || campus.crossesPavingJoin?.(ax,az,ay,bx,bz,by)) return true;
     // Paving and planting meshes meet at different elevations. Accept low
     // at-grade transitions while preserving stair risers and raised deck edges.
-    if (!electric || heightChange > .65 || !campus.groundHeight) return false;
+    if (heightChange > .65 || !campus.groundHeight) return false;
     const fromGround=Math.abs(ay-campus.groundHeight(ax,az)), toGround=Math.abs(by-campus.groundHeight(bx,bz));
     if (!(fromGround <= .75 && toGround <= .75)) return false;
     const a=campus.bikeSurface(ax,az,ay), b=campus.bikeSurface(bx,bz,by);
@@ -149,7 +150,10 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const dropping = (inAir && !landsOnRise) || floor < currentY-.32;
     const bodyY = dropping ? currentY : floor;
     // At riding speed the encounter system handles vehicle contact with its crash animation.
-    if (Math.abs(motion.speed)<1.1 && parkedCarBlocks?.(x,z,bodyY)) return false;
+    // A landing or crash can leave us overlapping a parked car. Never
+    // require an already trapped rider to clear the entire car in one step.
+    if (Math.abs(motion.speed)<1.1 && parkedCarBlocks?.(x,z,bodyY) &&
+        !parkedCarBlocks(player.x,player.z,currentY)) return false;
     // Walk-in buildings stop a ride at the door (leaving one is always allowed).
     const doorway = campus.noRide?.(tipX,tipZ) ?? campus.noRide?.(x,z);
     if (doorway && !campus.noRide(player.x,player.z)) {
@@ -182,22 +186,13 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const yawDelta=distance*curvature;
     const mid=motion.yaw+yawDelta*.5, end=motion.yaw+yawDelta;
     if (tryMove(player,distance,mid,end)) return 1;
-    if (!electric || motion.speed < 1.2 || contactX === undefined) return 0;
-    // Estimate the outward normal at the actual contact. For a glancing hit,
-    // project velocity along the wall and sweep that movement again.
-    let nx=0,nz=0;
-    for (let i=0;i<12;i++) {
-      const a=i*Math.PI/6, dx=Math.sin(a), dz=Math.cos(a);
-      if (campus.canStand(contactX+dx*.26,contactZ+dz*.26,contactY)) { nx+=dx; nz+=dz; }
-    }
-    const len=Math.hypot(nx,nz);
-    if (len<1) return 0;
-    nx/=len; nz/=len;
-    const vx=-Math.sin(mid), vz=-Math.cos(mid), impact=-(vx*nx+vz*nz);
-    if (impact<=0 || impact>.68) return 0;
-    const tangentYaw=Math.atan2(-(vx+impact*nx),-(vz+impact*nz));
+    if (motion.speed < 1.2 || contactX === undefined) return 0;
+    const slide=wallSlide(contactX,contactZ,-Math.sin(mid),-Math.cos(mid),
+      (x,z)=>campus.canStand(x,z,contactY),.68);
+    if(!slide)return 0;
+    const tangentYaw=Math.atan2(-slide.dx,-slide.dz);
     const slideYaw=end+Math.atan2(Math.sin(tangentYaw-end),Math.cos(tangentYaw-end));
-    const retained=Math.sqrt(1-impact*impact)*.94;
+    const retained=slide.retained*.94;
     return tryMove(player,distance*retained,slideYaw,slideYaw) ? retained : 0;
   }
 
@@ -252,10 +247,10 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       const steerLimit = Math.atan(wheelbase*grip / (speed*speed + wheelbase*grip/Math.tan(maxSteer)));
       const target = -turn*steerLimit;
       motion.steering += (target-motion.steering) * (1-Math.exp(-steeringResponse*h));
-      if (electric && speed<1 && turn) {
-        // Pivot in place, blending into the rolling turn as the rider pushes off.
+      if (speed<1 && turn) {
+        // Plant a foot to pivot out of a dead end, blending into the rolling turn.
         const direction = v < 0 ? -1 : 1;
-        motion.yaw -= turn * direction * 1.95 * (1-speed) * h;
+        motion.yaw -= turn * direction * (electric ? 1.95 : 1.5) * (1-speed) * h;
       }
       const curvature = clamp(Math.tan(motion.steering)/wheelbase, -grip/Math.max(.1,v*v), grip/Math.max(.1,v*v));
       const stride = (motion.speed+v)*.5*h;

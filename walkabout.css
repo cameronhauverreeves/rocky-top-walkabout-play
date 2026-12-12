@@ -127,7 +127,8 @@
  .gear i {width:19px}
 }
 @media(max-width:390px){
- #help-button {font-size:0;gap:0}
+ #help-button {min-width:36px;font-size:0;gap:0}
+ #help-button .icon-help {width:17px;height:17px;font-size:12px}
  #record-button {font-size:11px;gap:4px}
  .tool-button {font-size:11px}
 }
@@ -158,6 +159,63 @@
   .record-tabs {gap:2px}
   .share-row button {font-size:12px}
 }
-@media(max-height:500px) {
-  .stage .toast {bottom:16px;max-width:42%;font-size:11px}
+/* Share the location slot with brief messages on short screens. Keep the
+   center clear for the rider and the right edge free for touch controls. */
+@media (orientation:landscape) and (max-height:540px) {
+  .scene-bottom {display:flex;align-items:center;bottom:6px;left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right))}
+  .scene-bottom .location-label {position:static;max-width:37%}
+  .scene-bottom .view-controls {width:auto}
+  .view-controls button {flex:auto;padding-inline:6px}
+  .touch-move {bottom:55px}
+  .stage .toast {
+    bottom:6px;left:max(12px,env(safe-area-inset-left));transform:none;
+    max-width:min(41%,calc(100% - 300px));padding:7px 9px;text-align:left;
+    pointer-events:none;font-size:12px;line-height:1.25;
+  }
+  .toast:not([hidden]) ~ .scene-bottom .location-label {visibility:hidden}
+  #activity-overlays {max-width:40%}
+  #challenge-hud {padding:6px 8px;gap:3px}
+  #challenge-next {font-size:14px}
+  #challenge-turn {font-size:12px}
+
+  /* Keep actions in the first rows of the scrolling board. A floating
+     footer otherwise covers nearly the whole first card on a phone. */
+  #challenge-dialog[open],#map-dialog[open] {
+    width:min(780px,calc(100% - 20px));max-height:calc(100dvh - 16px);
+    display:grid;gap:7px 12px;padding:10px 12px;overscroll-behavior:contain;
+  }
+  :is(#challenge-dialog,#map-dialog)[open] > * {grid-column:1/-1;min-width:0}
+  :is(#challenge-dialog,#map-dialog)[open] .dialog-head {margin:0;grid-row:1}
+  :is(#challenge-dialog,#map-dialog) .eyebrow,#challenge-dialog .challenge-intro {display:none}
+  :is(#challenge-dialog,#map-dialog) h2 {margin:0;font-size:24px}
+  #challenge-dialog[open] {grid-template-columns:minmax(0,1fr) auto}
+  #challenge-dialog[open] #flight-reward {
+    grid-row:1;justify-self:end;max-width:calc(100% - 260px);margin:0 46px 0 0;
+    text-align:right;font-size:12px;
+  }
+  #challenge-dialog[open] .challenge-filters {grid-row:2;grid-column:1;margin:0}
+  #challenge-dialog[open] .challenge-footer {grid-row:2;grid-column:2;margin:0}
+  #challenge-dialog[open]:has(#restart-challenge:not([hidden])) .challenge-footer {
+    position:static;flex-wrap:nowrap;padding:0;box-shadow:none;background:none;
+  }
+  #challenge-dialog[open]:has(#restart-challenge:not([hidden])) #challenge-total {display:none}
+  .challenge-footer button {min-height:35px}
+  #challenge-list .challenge-copy {padding:8px 11px;gap:3px}
+  #challenge-list .challenge-copy strong {font-size:19px}
+
+  /* Keep the interactive map in the first viewport, with a scrollable
+     column beside it so panning the map never traps the entire dialog. */
+  #map-dialog[open] {grid-template-columns:minmax(0,1fr) clamp(190px,34vw,255px)}
+  #map-dialog[open] .full-map {grid-column:1;grid-row:2/5;height:100%;min-height:clamp(184px,calc(100dvh - 118px),300px)}
+  #map-dialog[open] .map-tools {grid-column:2;grid-row:2;gap:6px;margin:0}
+  #map-dialog .layers,#map-dialog #building-picker,#map-dialog #building-select {width:100%;max-width:100%}
+  #map-dialog .layers button {flex:auto;min-height:30px}
+  #map-dialog[open] [data-rescue] {grid-column:2;grid-row:3}
+  #map-dialog[open] .district-options {grid-column:2;grid-row:4;display:grid;gap:6px}
+  #map-dialog :is([data-rescue],.district-travel,#map-regional-route) {
+    display:flex;align-items:center;min-height:36px;margin:0;padding:6px 8px;
+  }
+  #map-dialog :is([data-rescue],.district-options,#building-picker) span {display:none}
+  #map-dialog .map-instructions {margin:0}
+  #map-dialog .map-zoom button {min-width:36px;height:35px}
 }
