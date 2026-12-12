@@ -149,7 +149,8 @@ function createScoreDisplay(stage){
   badge.innerHTML='<b></b><span><em></em><small></small></span><i></i>';
   const [multiplier,copy,timer]=badge.children;
   const [label,total]=copy.children;
-  stage.append(badge);
+  // The compact layout stacks scores with the objective, clear of turns.
+  (document.getElementById('activity-overlays') ?? stage).append(badge);
   function show(event,reduced){
     multiplier.textContent='×'+event.multiplier;
     label.textContent=event.label;

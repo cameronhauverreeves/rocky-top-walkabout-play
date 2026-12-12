@@ -1,4 +1,4 @@
-/* Trick strip in the middle distance, clear of the objective and the rider. */
+/* Keep the middle of the view open for approaching turns. */
 .style-score {
   position:absolute; z-index:2; top:29%; left:50%; translate:-50% -50%; max-width:75%;
   display:flex; align-items:stretch; pointer-events:none; overflow:hidden;
@@ -27,8 +27,16 @@
 }
 .trick-pad button.held { color:#173934; background:var(--accent); }
 .trick-pad kbd { color:inherit; background:transparent; }
+@media (min-width:761px) and (pointer:fine) {
+  #challenge-hud:not([hidden]) ~ .style-score,#active-route:not([hidden]) ~ .style-score {
+    top:12%; left:max(50%,428px); max-width:calc(100% - 572px);
+  }
+}
 @media (pointer:coarse),(max-width:760px) {
-  .style-score { top:34%; }
+  .style-score { position:relative; top:auto; left:auto; translate:none; max-width:100%; }
+  .style-score b { font-size:20px; padding-inline:7px; }
+  .style-score span { padding:5px 9px 8px; }
+  .style-score em { font-size:15px; }
   .trick-pad { bottom:92px; }
   .trick-pad button { min-width:55px; min-height:48px; border-radius:13px; }
   .stage:has(#inspect-button:not([hidden])) .trick-pad { bottom:146px; }
@@ -37,7 +45,10 @@
   .trick-pad kbd { display:none; }
 }
 @media (orientation:landscape) and (max-height:540px) {
-  .style-score { top:28%; }
+  .style-score { top:12%; }
+  @media (pointer:coarse),(max-width:760px) {
+    .style-score { position:absolute; top:2px; left:calc(50vw - 8px); translate:-50% 0; }
+  }
   .style-score b { font-size:20px; }
   .style-score span { padding:4px 8px 7px; }
   .style-score em { font-size:14px; }

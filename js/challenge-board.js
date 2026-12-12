@@ -213,7 +213,7 @@ export function createChallengeBoard(game, options, storage) {
   }
 
   const approach = createChallengeNavigation(canStand);
-  let currentTarget, authored, roads, directions, route, lastSearch, paintFrom = 0;
+  let currentTarget, ridingRoute, chaseDirection, authored, roads, directions, route, lastSearch, paintFrom = 0;
   function track(pose,mode) {
     const target = game.target;
     hud.hidden = !pose || !target;
@@ -248,14 +248,21 @@ export function createChallengeBoard(game, options, storage) {
     cargo.hidden = !target.item || target.marker === 'pickup' || target.marker === 'chase';
     if (!cargo.hidden) cargo.textContent = cargoNames[target.item];
 
-    if (target !== currentTarget) {
+    // Mounting a scooter next to the pickup must replace the approach that
+    // was plotted on foot, even when the rider hasn't moved a single metre.
+    const riding = (mode==='bike' || mode==='scooter') && !(challenge.foot && game.active.step);
+    const direction = target.chase?.dir ?? 1;
+    if (target !== currentTarget || ridingRoute !== riding || direction !== chaseDirection) {
       currentTarget = target;
-      authored = makePath({points:target.route});
+      ridingRoute = riding;
+      chaseDirection = direction;
+      const line = riding && target.rideRoute ? target.rideRoute : target.route;
+      authored = makePath({points:direction<0 ? line.slice().reverse() : line});
       roads = target.roads ? makePath({points:target.roads}) : null;
       directions = (target.directions ?? []).map(hint => ({
-        at:nearestStation(authored,...hint.at).at, text:hint.text,
+        at:nearestStation(authored,...hint.at).at, text:riding && hint.rideText || hint.text,
       }));
-      route = lastSearch = null;
+      route = lastSearch = null; paintFrom = 0;
     }
     let closest = route && nearestStation(route,...origin);
     const local = nearestStation(authored,...origin);
@@ -268,16 +275,18 @@ export function createChallengeBoard(game, options, storage) {
       let points;
       paintFrom = 0;
       const onRoads = roads && nearestStation(roads,...origin);
-      if (onCourse || (!startLine && local && local.dist < 4)) {
+      const launch = challenge.id==='game-ball' && pose.x< -758 && pose.z>376 && pose.z<437;
+      if (onCourse || (!startLine && local && local.dist < (riding && target.rideRoute ? 8 : 4))) {
         points = onCourse ? target.route : routeFromStation(authored,local.at);
-      } else if (onRoads && onRoads.dist < 70) {
+      } else if (onRoads && onRoads.dist < (launch ? 70 : 14)) {
         // A suggested ride by road, past the boost strips, then the usual way in.
         const ride = routeFromStation(roads,onRoads.at);
         points = [origin,...ride,...target.route];
-        // Include the first leg from Publix to the road during the tutorial.
-        if (challenge.id!=='game-ball') paintFrom = Math.hypot(ride[0][0]-origin[0],ride[0][1]-origin[1]);
+        // The Commons crossing is the first real turn, unlike incidental
+        // connectors from an arbitrary spawn point to a nearby street.
+        if (!launch) paintFrom = onRoads.dist;
       } else {
-        points = approach(origin,target,startLine);
+        points = approach(origin,target,startLine,riding ? mode : 'walk');
       }
       route = points.length > 1 ? makePath({points}) : null;
       closest = route && nearestStation(route,...origin);

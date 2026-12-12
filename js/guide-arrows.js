@@ -1,6 +1,7 @@
 // Wayfinding for new players: a few quiet chevrons painted on the ground along
 // the route ahead, a tall beacon over the goal, and a watcher that notices
 // when Davy is heading the wrong way.
+import {createTurnSigns,routeTurns,nextTurn} from './route-turns.js';
 import { makePath, along, nearestOnSegment } from './campus-surfaces.js';
 
 // Sparse and short-sighted on purpose: enough to show the way, not a runway.
@@ -46,29 +47,52 @@ export function createGuideArrows(T, scene, heightAt, { clear = [] } = {}) {
   const near = new T.Color('#f39a3c'), far = new T.Color('#c98a55'), color = new T.Color();
   const matrix = new T.Matrix4(), turn = new T.Quaternion(), up = new T.Vector3(0, 1, 0);
   const at = new T.Vector3(), size = new T.Vector3();
-  let lastPoints = null, path = null, heights = new Map();
+  const signs=createTurnSigns(T,scene,heightAt);
+  const bank=new T.Quaternion(), lateral=new T.Vector3(1,0,0);
+  let lastPoints, lastAfter, lastFrom, path, turns=[], cue=null;
+  const heights=new Map();
 
-  function update(points, pose, time, { visible = true, reducedMotion = false, paintFrom = 0 } = {}) {
-    if (!visible || !points || points.length < 2) { mesh.visible = false; return null; }
-    if (points !== lastPoints) { lastPoints = points; path = makePath({ points }); heights = new Map(); }
-    if (!(path.length > 2)) { mesh.visible = false; return null; }
-    const progress = routeProgress(path, pose.x, pose.z);
-    mesh.visible = progress.dist < 45;
-    if (!mesh.visible) return progress;
+  function update(points, pose, time, { visible=true, reducedMotion=false, paintFrom=0,
+      showTurns=false, speed=0, riding=false, after=null } = {}) {
+    mesh.visible=false;
+    let progress=null;
+    if(visible && points?.length>1) {
+      if(points!==lastPoints || after!==lastAfter || paintFrom!==lastFrom) {
+        lastPoints=points; lastAfter=after; lastFrom=paintFrom;
+        path=makePath({points});
+        // The next checkpoint may be right on the corner. Read through
+        // it for the exit angle without painting past the current objective.
+        const end=points.at(-1);
+        const through=after?.length && Math.hypot(end[0]-after[0][0],end[1]-after[0][1])<2;
+        const look=through ? makePath({points:points.concat(after.slice(1))}) : path;
+        turns=routeTurns(look,paintFrom).filter(turn=>turn.at<=path.length);
+        heights.clear();
+      }
+      if(path.length>2)progress=routeProgress(path,pose.x,pose.z);
+    }
+    cue=showTurns ? nextTurn(turns,progress,pose,speed,riding,cue) : null;
+    signs.update(cue,pose,time,riding,reducedMotion);
+    if(!progress || progress.dist>=45)return progress;
+    mesh.visible=true;
     const stations = arrowStations(path.length, progress.at, paintFrom);
     let hint = pose.floorY, n = 0;
     for (const station of stations) {
-      const p = along(path, station), key = Math.round(station / 1.5);
+      const p=along(path,station);
       if (clear.some(c => Math.hypot(c.x - p.x, c.z - p.z) < 4)) continue;
-      let y = heights.get(key);
-      if (y === undefined) {
-        y = heightAt(p.x, p.z, hint);
-        if (!Number.isFinite(y)) continue;
-        heights.set(key, y);
+      let sample=heights.get(station);
+      if(!sample){
+        const y=heightAt(p.x,p.z,hint);
+        if(!Number.isFinite(y))continue;
+        // Fit the long axis to the pavement so an uphill arrow keeps its tip.
+        const front=along(path,station+1.1),back=along(path,station-1.1);
+        const rise=heightAt(front.x,front.z,y)-heightAt(back.x,back.z,y);
+        sample={y,pitch:Math.abs(rise)<1.5?-Math.atan2(rise,2.2):0,
+          yaw:Math.atan2(front.x-back.x,front.z-back.z)};
+        heights.set(station,sample);
       }
-      hint = y;
-      // Along the path is (nz, -nx); the chevron points along +Z.
-      turn.setFromAxisAngle(up, Math.atan2(p.nz, -p.nx));
+      const {y,pitch,yaw}=sample;
+      hint=y;
+      turn.setFromAxisAngle(up,yaw).multiply(bank.setFromAxisAngle(lateral,pitch));
       const ahead = Math.min(1, Math.max(0, station - progress.at) / (arrowReach + paintFrom));
       // Long, like road paint, so they still read from a low camera.
       size.set(1.5, 1, 2.6);
@@ -83,7 +107,7 @@ export function createGuideArrows(T, scene, heightAt, { clear = [] } = {}) {
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     return progress;
   }
-  return { update, mesh };
+  return { update, mesh, signs:signs.mesh, get cue(){ return cue; } };
 }
 
 // A tall column of light over the goal, visible from across campus.

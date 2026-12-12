@@ -55,7 +55,7 @@ export const sharedRideSites = [
   site('agriculture','Agriculture campus','scooter',-895.44,258.98,-2.73),
   site('south','Riverwalk Greenway','bike',861.56,161.52,-0.83),
   site('henley','Henley Bridge approach','scooter',915.56,-579.74,0.53),
-  site('quarry-club','Quarry Trail clubhouse','scooter',23,-16,.95,'quarry'),
+  site('quarry-club','Quarry Trail clubhouse','scooter',23,-16,-1.455,'quarry'),
   site('quarry-bike','Quarry Trail clubhouse','bike',23,-12,-1.77,'quarry'),
   site('quarry-1','Building 1','scooter',1,26,.80,'quarry'),
   site('quarry-5','Recreation courtyard','bike',-25.54,-47.70,3.0,'quarry'),

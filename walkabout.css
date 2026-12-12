@@ -33,6 +33,12 @@
 .challenge-readings {flex-wrap:wrap}
 #challenge-next {font-size:16px}
 #challenge-distance {white-space:nowrap}
+#challenge-bend:not([hidden]) {
+  justify-self:start; display:flex; align-items:center; gap:6px; background:#ffac4e;
+  color:#12312d; border-radius:3px; font:800 13px/1 var(--mono); padding:3px 7px 3px 5px;
+}
+#challenge-bend svg {width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:3.3;stroke-linecap:round;stroke-linejoin:round}
+#challenge-bend.left svg {transform:scaleX(-1)}
 .hud-rail {right:18px;top:18px;gap:6px;width:200px}
 .landmark-card.guide-open {max-height:calc(100dvh - 340px);overflow:auto}
 .guide-tip {min-width:0;width:max-content;max-width:calc(100% - 635px);font:650 14px/1.35 var(--mono);border:2px solid #213833;padding:7px 12px;gap:7px;top:20px;box-shadow:0 0 0 2px #faaa57,0 4px 12px #14211e33}

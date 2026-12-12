@@ -31,7 +31,9 @@ import {createStudentCard} from './student-card.js';
 import {decorateCommons} from './commons-crossing.js';
 import {createHideaways} from './hideaways.js';
 import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,storyStep,nextStoryChallenge} from './campus-story.js';
-import {createGuideArrows,createGoalBeacon,createWrongWayWatch,wrongWayLines} from './guide-arrows.js';
+import {turnInstruction} from './route-turns.js';
+import {quarryRaceApproach} from './challenge-navigation.js';
+import {routeProgress,createGuideArrows,createGoalBeacon,createWrongWayWatch,wrongWayLines} from './guide-arrows.js';
 import {rescueSpot} from './rescue.js';
 import {createGuideTips} from './guide-tips.js';
 import {createNoRideZones} from './ride-limits.js';
@@ -128,6 +130,7 @@ let delivery = null, rideFovKick = 0;
 const story = createStoryBox(get('story-box'));
 // Wayfinding and plain-words tips for newcomers.
 let guideArrows = null, goalBeacon = null;
+const bendLabel = get('challenge-bend');
 const wrongWay = createWrongWayWatch();
 const guideTips = createGuideTips(get('guide-tip'), challengeStorage);
 let lastWrongWay = '', doorNoticeAt = -Infinity, flightLessonTried = false, lastGuidePose = null;
@@ -270,7 +273,7 @@ for (const walk of Object.values(walks)) {
   });
 }
 let guided = null;
-let trailDestination=null,leavingDistrict=false,classRun=false;
+let trailDestination=null,regionalArrows=null,leavingDistrict=false,classRun=null;
 let mapAerial = false;
 const fullMapView = { full: true, zoom: 1, cx: 25, cz: 75 };
 let skyDome, sunLight;
@@ -363,8 +366,8 @@ async function initializeWorld(showStage) {
       award:event=>styleRun.award(event.id,event.label,event.points)});
     followCamera = createFollowCamera(THREE, scene, camera);
     traveler = createTraveler(THREE, scene, campus, followCamera.groundContactY);
+    guideArrows = createGuideArrows(THREE, scene, (x,z,y) => campus.surfaceHeight(x,z,y), {clear:district ? [] : rideBoostPads});
     if (!district) {
-      guideArrows = createGuideArrows(THREE, scene, (x,z,y) => campus.surfaceHeight(x,z,y), {clear:rideBoostPads});
       goalBeacon = createGoalBeacon(THREE, scene);
       campus.noRide = createNoRideZones();
     }
@@ -1342,7 +1345,7 @@ function syncChallengeTravel() {
 
 function refreshMaps() {
   const objective = challengeRunning ? challengeGame.target : null;
-  const route=objective ? challengeBoard.route : (trailDestination?(atQuarry?quarryLocalTrail:trailPoints):guided?.points);
+  const route=objective ? challengeBoard.route : (trailDestination ? regionalArrows : guided?.points);
   const regional=!district&&Boolean(trailDestination||player.x>1100||player.z>800);
   if(regional!==Boolean(fullMapView.regional)){
     fullMapView.regional=regional;
@@ -1548,10 +1551,20 @@ function continueStory(next) {
 function updateGuidance(now, realDt) {
   const time = now/1000, rm = reducedMotion.matches;
   const target = challengeRunning ? challengeGame.target : null;
-  const points = target ? challengeBoard.route : guided?.points;
-  const pose = {x:player.x,z:player.z,floorY:player.floorY};
-  const progress = guideArrows?.update(points, pose, time, {visible:!flying, reducedMotion:rm,
-    paintFrom:target ? challengeBoard.paintFrom : 0});
+  const points = target ? challengeBoard.route : (trailDestination ? regionalArrows : guided?.points);
+  const after = target?.marker==='race' ?
+    challenges.find(c=>c.id===challengeGame.active.id)?.steps[challengeGame.active.step+1]?.route : null;
+  const speed = Math.abs(traveler.motion.speed);
+  const progress = guideArrows?.update(points, player, time, {visible:!flying && !hideaways?.inside && !extras?.onBus,
+    reducedMotion:rm, showTurns:!story.showing && Boolean(target || trailDestination),
+    riding, speed, after, paintFrom:target ? challengeBoard.paintFrom : 0});
+  const cue = target && guideArrows?.cue;
+  if (bendLabel.hidden !== !cue) bendLabel.hidden=!cue;
+  if (cue) {
+    const text=turnInstruction(cue,speed);
+    bendLabel.classList.toggle('left',cue.turn.angle<0);
+    if(bendLabel.lastElementChild.textContent!==text)bendLabel.lastElementChild.textContent=text;
+  }
   goalBeacon?.update(target, target && target === markerTarget ? markerY : undefined, player, time, rm);
   // A new goal, or a jump across the map, starts the watch afresh.
   const jumped = lastGuidePose && Math.hypot(player.x-lastGuidePose.x,player.z-lastGuidePose.z) > 20;
@@ -1788,12 +1801,19 @@ function resumeCrossing(){
   canvas.focus({preventScroll:true});return true;
 }
 function setTrailDestination(destination){
-  guided=null;trailDestination=destination;
+  guided=null;trailDestination=destination;classRun=null;
+  const trail=atQuarry?quarryLocalTrail:trailPoints;
+  regionalArrows=destination==='campus'?[...trail].reverse():trail;
   get('quarry-race').hidden=true;updateResume();
   get('active-route').hidden=false;
   get('route-title').textContent=destination==='quarry'?'Quarry Trail via Henley Bridge':'UT campus via Henley Bridge';
 }
 function updateRegionalRoute(){
+  if(classRun){
+    const progress=routeProgress(classRun,player.x,player.z);
+    get('route-status').textContent=Math.round(progress.remaining)+' m to the start line';
+    return;
+  }
   const [x,z]=atQuarry?onCampusMap([player.x,player.z]):[player.x,player.z];
   const leg=trailPosition(x,z),remain=trailDestination==='quarry'?trailLength-leg.at:leg.at;
   if(remain<8&&leg.distance<12){
@@ -1817,7 +1837,10 @@ function startRegionalRoute(){
 }
 get('quarry-race').addEventListener('click',()=>{
   if(!atQuarry)return;
-  setTrailDestination('campus');classRun=true;
+  setTrailDestination('campus');
+  classRun=quarryRaceApproach([player.x,player.z],district.mapData.roads,campus.canStand,district.walks);
+  regionalArrows=classRun.points;
+  updateRegionalRoute();refreshMaps();
   get('route-title').textContent='Late for Class · Ride out via Cherokee Trail';
   announce('Head north on Cherokee Trail to start the clock');
   canvas.focus({preventScroll:true});
@@ -1831,7 +1854,7 @@ get('district-travel').addEventListener('click',event=>{
 get('map-regional-route').addEventListener('click',startRegionalRoute);
 
 function stopGuidedWalk() {
-  guided=null;trailDestination=null;classRun=false;
+  guided=null;trailDestination=null;regionalArrows=null;classRun=null;
   get('quarry-race').hidden=!district;updateResume();
   get('active-route').hidden=true;
 }

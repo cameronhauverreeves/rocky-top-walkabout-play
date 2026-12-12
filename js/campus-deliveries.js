@@ -2,10 +2,15 @@ import { robinsonPoint } from './robinson-layout.js';
 import { hperPoint } from './hper.js';
 import { neylandWalk } from './neyland-walk.js';
 import { hillWalk } from './walk-route.js';
+import { campusWays } from './campus-ways.js';
+
+// Both deliveries use the same cycle track as Smokey's Sprint. Its west
+// end is across the intersection from the Aquatic Center service drive.
+const bikeLane = campusWays.find(way=>way.id==='w1474042886').points;
 
 // OSM pedestrian centerlines © OpenStreetMap contributors, ODbL.
 // Join the Robinson courtyard loop to Andy Holt and the Ped Walkway at Hodges.
-const robinsonToHodges = [
+const robinsonToPedWalk = [
   [-500.87, 256.5], [-501.69, 260.69], [-500.91, 264.62], [-498.1, 269.1],
   [-495.94, 271.49], [-489.98, 278.4], [-488.71, 283.7], [-482.93, 286.37],
   [-478.25, 290.84], [-474.68, 296.49], [-472.41, 305.54], [-469.95, 311.89],
@@ -14,7 +19,9 @@ const robinsonToHodges = [
   [-356.16, 272.58], [-336.56, 258.8], [-315.52, 234.95], [-307.93, 226.36],
   [-289.11, 213.37], [-281.28, 208.76], [-274.39, 204.37], [-266.99, 199.72],
   [-262.35, 196.01], [-251.48, 180.17], [-228.83, 164.92], [-219.23, 152.32],
-  [-210.68, 150.53], [-183.46, 128.11], [-172.85, 114.89], [-143.67, 90.11],
+  [-210.68, 150.53], [-183.46, 128.11], [-172.85, 114.89], [-143.67, 90.11]
+];
+const pedWalkToHodges = [
   [-136.87, 87.86], [-119.33, 74.15], [-118.36, 68.02], [-111.95, 63.13],
   [-85.59, 39.56], [-75.96, 30.96], [-64.78, 20.96], [-61.29, 17.79],
   [-46.22, 4.13], [-40.55, -1.02], [-36.55, -4.49], [-36.61, -5.87],
@@ -26,12 +33,15 @@ const robinsonToHodges = [
 // The ride from Publix to Robinson for a new player, on the roads that carry
 // the boost strips: north on Volunteer Boulevard, east along Andy Holt Avenue,
 // back down 20th Street, then the service lane into Robinson's courtyard.
+const twentiethToRobinson = [
+  [-447,365.1],[-452.6,358.5],[-462.5,348],[-509.8,298.6],[-506.5,295.6],[-502,291.5],[-490,278.4]];
 export const publixToRobinson = [[-764.7,386.5],[-751.3,413.6],[-686.3,545.1],[-677.9,556.1],[-669.9,566.7],
   [-660.9,558],[-653.4,550.7],[-599.7,498.6],[-566.8,469.2],[-562,464.9],[-554.2,458.1],[-453.2,369.4],
-  [-447,365.1],[-452.6,358.5],[-462.5,348],[-509.8,298.6],[-506.5,295.6],[-502,291.5],[-490,278.4],
-  [-478,265.3],[-483.6,259.5],[-480.5,256.5],[-484.6,252.6],[-488.5,250.8]];
+  ...twentiethToRobinson,[-478,265.3],[-483.6,259.5],[-480.5,256.5],[-484.6,252.6],[-488.5,250.8]];
 const entrance = robinsonPoint(0, -3.72), door = robinsonPoint(0, .1);
 const desk = robinsonPoint(.1, 4.6);
+const robinsonRide = [desk,door,entrance,[-495.73,251.54],[-492.36,250.62],[-488.5,250.8],
+  [-484.6,252.6],[-481.1,256.7],[-482.2,260.7],[-479,265.6],...twentiethToRobinson.slice().reverse(),...bikeLane];
 const notebook = [28, -61.82], sealGuide = [71.889, -103.498];
 // From the TRECS bike racks across the rec complex and onto Andy Holt.
 const shuttlePickup = [-385.35,482.46];
@@ -43,6 +53,12 @@ const trecsToHper = [shuttlePickup,[-389.57,477.75],[-411.48,453.3],[-412.69,451
   [-371.58,308.44],[-371.24,303.39],[-370.76,296.39],[-346.61,275.28],[-331.76,262.29],
   [-306.51,240.29],[-302.79,242.5],[-298.53,245.03],[-295.22,241.82],[-282.95,231.17],hperCourtyard];
 const courtside = hperPoint(-11.8, 24.3);
+const intoHper = [...[[13.5,30],[13.5,9],[1.5,9],[-3,9],[-3,24.3]].map(p=>hperPoint(...p)),courtside];
+// Take the service drive to 20th. Turn off the cycle track at the
+// marked median opening before the third boost and enter the courtyard.
+const trecsRide = [...trecsToHper.slice(0,5),[-395.19,418.44],[-431.52,379.99],
+  [-439.18,372.32],twentiethToRobinson[0],...bikeLane.slice(0,5),
+  hperPoint(31.5,43.5),hperPoint(30,40),hperCourtyard];
 const unionCoffee = [119.59,-272.65];
 const plazaToBridge = [unionCoffee,[124.47,-261.95],[125.58,-259.52],[135.58,-237.62],
   [137.71,-232.98],[139.87,-228.24],[140.65,-225.13],[159.43,-183.74],[160.08,-182.02]];
@@ -89,14 +105,16 @@ export const deliveryDefinitions = [
     handoff:{label:'Bring the football to Neyland’s equipment manager',interaction:'Hand over the game ball',
       cleared:'The equipment manager has the game ball',person:'Equipment manager',y:22.15,
       directions:[
-        {at:desk, text:'Leave through the courtyard doors and follow the path to Andy Holt.'},
+        {at:desk, text:'Leave through the courtyard doors and follow the path to Andy Holt.',
+          rideText:'Take 20th Street to the Andy Holt bike lane.'},
         {at:[-417.28,328.89], text:'Follow Andy Holt and Ped Walkway toward Hodges Library.'},
         {at:neylandWalk[0], text:'Pass the university seal and continue toward the Student Union.'},
         {at:neylandWalk[20], text:'Bear right at the circular plaza and head downhill by Blueberry Falls.'},
         {at:neylandWalk[44], text:'Cross Phillip Fulmer Way and walk through the Gate 21 arches.'},
         {at:neylandWalk.at(-2), text:'Follow the tunnel to the equipment manager on the sideline.'},
       ],
-      route:[desk,door,entrance,...robinsonToHodges,...neylandWalk.slice(1)]},
+      route:[desk,door,entrance,...robinsonToPedWalk,...pedWalkToHodges,...neylandWalk.slice(1)],
+      rideRoute:[...robinsonRide,...pedWalkToHodges,...neylandWalk.slice(1)]},
   },
   {
     id:'lost-notebook', title:'The Lost Field Notebook', timed:false, startMode:'walk',
@@ -117,11 +135,12 @@ export const deliveryDefinitions = [
     handoff:{label:'Deliver the shuttlecocks to the badminton captain',interaction:'Give the captain the shuttlecocks',
       cleared:'Fresh shuttles for the next rally',person:'Badminton captain',actorAt:hperPoint(-12.6,25.35),
       directions:[
-        {at:shuttlePickup, text:'Follow the path past the Aquatic Center, then take Andy Holt toward HPER.'},
+        {at:shuttlePickup, text:'Follow the path past the Aquatic Center, then take Andy Holt toward HPER.',
+          rideText:'Ride past the Aquatic Center to the Andy Holt bike lane.'},
         {at:hperCourtyard, text:'Walk under the brick overhang and take the gym doors on your left.'},
         {at:hperPoint(-3,9), text:'Turn toward the courtside benches to find the captain.'},
       ],
-      route:[...trecsToHper,...[[13.5,30],[13.5,9],[1.5,9],[-3,9],[-3,24.3]].map(p=>hperPoint(...p)),courtside], y:43.18},
+      route:[...trecsToHper,...intoHper],rideRoute:[...trecsRide,...intoHper], y:43.18},
   },
   {
     id:'hot-coffee',title:'Hot Coffee, Steep Hill',timed:false,startMode:'scooter',cools:coffeeHotSeconds,

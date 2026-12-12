@@ -2,7 +2,7 @@ import { addQuarryBuildings } from './quarry-buildings.js';
 import { addQuarryBackdrop, travelBounds } from './quarry-backdrop.js';
 import { addQuarryGrounds } from './quarry-grounds.js';
 import { groundAt, quarryBounds, quarryBuildings, quarryLots, quarryOrigin, quarryRoads } from './quarry-layout.js';
-import { quarryCourt, quarryPools } from './quarry-amenities.js';
+import { quarryCourt, quarryPools, walks } from './quarry-amenities.js';
 import { quarryMap } from './quarry-map.js';
 import { boundsOf } from './campus-surfaces.js';
 import { terrainDatumM } from './elevation.js';
@@ -146,7 +146,7 @@ function configureInterface(){
   document.querySelector('.guide-fact .eyebrow').textContent='PROPERTY NOTE';
   el('fallback-map').textContent='Open property map';
 }
-export const quarryDistrict={buildWorld,buildSteps,configureInterface,landmarks,guides,directory,placeAt,
+export const quarryDistrict={buildWorld,buildSteps,walks,configureInterface,landmarks,guides,directory,placeAt,
   map:quarryMap, mapCenter:{cx:(quarryBounds.minX+quarryBounds.maxX)/2,cz:(quarryBounds.minZ+quarryBounds.maxZ)/2},
   overlook(portrait){
     const b=quarryBounds, lookX=(b.minX+b.maxX)/2, lookZ=(b.minZ+b.maxZ)/2;
