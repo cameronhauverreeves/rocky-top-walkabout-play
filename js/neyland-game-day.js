@@ -25,8 +25,11 @@ function powerT(ctx,x,y,w,color){
   ctx.lineTo(-25,43);ctx.lineTo(-25,37);ctx.bezierCurveTo(-18,37,-13,35,-13,25);
   ctx.lineTo(-13,-31);ctx.bezierCurveTo(-36,-31,-42,-30,-44,-17);ctx.lineTo(-50,-17);ctx.closePath();ctx.fill();ctx.restore();
 }
-function fieldMap(THREE){
-  const canvas=document.createElement('canvas');canvas.width=3072;canvas.height=1680;
+function fieldMap(THREE,mobile){
+  // Lines and lettering use field coordinates. Scale pixel-sized stains as well
+  // so the smaller phone texture keeps the same pattern without a 5 MP readback.
+  const scale=mobile ? 2/3 : 1;
+  const canvas=document.createElement('canvas');canvas.width=3072*scale;canvas.height=1680*scale;
   const g=canvas.getContext('2d'),sx=canvas.width/(2*halfApronLength),sy=canvas.height/(2*halfApronWidth);
   const X=n=>(halfApronLength-n)*sx,Y=e=>(halfApronWidth-e)*sy;
   const fill=(x1,e1,x2,e2,color)=>{
@@ -42,7 +45,7 @@ function fieldMap(THREE){
   // Organic variation at two scales keeps the mow pattern visible at flight height.
   let seed=30011;const rand=()=>((seed=(Math.imul(1664525,seed)+1013904223)>>>0)/4294967296);
   for(let i=0;i<390;i++){
-    const x=rand()*canvas.width,y=rand()*canvas.height,r=45+rand()*135;
+    const x=rand()*canvas.width,y=rand()*canvas.height,r=(45+rand()*135)*scale;
     const stain=g.createRadialGradient(x,y,0,x,y,r);const c=i%3===0?'224,206,119':'27,61,39';
     stain.addColorStop(0,'rgba('+c+',.065)');stain.addColorStop(1,'rgba('+c+',0)');
     g.fillStyle=stain;g.fillRect(x-r,y-r,2*r,2*r);
@@ -95,10 +98,10 @@ function fieldMap(THREE){
 function texture(T,c){
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=8;return tex;
 }
-function fieldMesh(T,root){
+function fieldMesh(T,root,mobile){
   const g=new T.PlaneGeometry(2*halfApronLength,2*halfApronWidth);
   // Plane +Y (texture top) points east. Texture left is the north end zone.
-  const mesh=new T.Mesh(g,new T.MeshLambertMaterial({map:fieldMap(T)}));
+  const mesh=new T.Mesh(g,new T.MeshLambertMaterial({map:fieldMap(T,mobile)}));
   mesh.rotation.set(-Math.PI/2,0,Math.PI);mesh.position.y=.10;mesh.receiveShadow=true;
   mesh.name='Shields–Watkins Field';root.add(mesh);
 }
@@ -310,6 +313,6 @@ function dressBoards(T,root,hw){
     for(let i=1;i<panels.length;i++)rod(panels[i-1],panels[i],.08,'#9da397');
   }
 }
-export function addNeylandGameDay(T,root){
-  fieldMesh(T,root);const fixtures=hardware(T,root);dressField(fixtures);dressBoards(T,root,fixtures);fixtures.finish();
+export function addNeylandGameDay(T,root,mobile=false){
+  fieldMesh(T,root,mobile);const fixtures=hardware(T,root);dressField(fixtures);dressBoards(T,root,fixtures);fixtures.finish();
 }

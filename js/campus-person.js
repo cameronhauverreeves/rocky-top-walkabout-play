@@ -16,7 +16,18 @@ export function createCampusWalkerFactory(T){
 
   // A cut-paper silhouette with a polygonal cross section. The offsets in each
   // ring shape the student's chin, elbow or toe without adding more meshes.
-  function joint(parent,name,at,draw){
+  // A walker owns its pose, not a separate copy of the same shirt, hair
+  // and shoe triangles. Keep the cache local to each crowd's disposal lifetime.
+  const wardrobe=new Map();
+  function joint(parent,name,at,variant,draw){
+    const key=name+'/'+variant;
+    if(!wardrobe.has(key)) wardrobe.set(key,makeGeometry(draw));
+    const mesh=new T.Mesh(wardrobe.get(key),fabric);
+    mesh.name=name;mesh.position.set(...at);mesh.receiveShadow=true;parent.add(mesh);
+    return mesh;
+  }
+
+  function makeGeometry(draw){
     const vertices=[],colors=[];
     function shell(color,rings,sides=8){
       const ink=new T.Color(color);
@@ -42,9 +53,7 @@ export function createCampusWalkerFactory(T){
     geometry.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
     geometry.setAttribute('color',new T.Float32BufferAttribute(colors,3));
     geometry.computeVertexNormals();
-    const mesh=new T.Mesh(geometry,fabric);
-    mesh.name=name;mesh.position.set(...at);mesh.receiveShadow=true;parent.add(mesh);
-    return mesh;
+    return geometry;
   }
 
   const fans=['#e47b2d','#f0e3c9','#ec8735','#c06228'];
@@ -55,7 +64,9 @@ export function createCampusWalkerFactory(T){
     const shorts=i%3===2,cap=i%3===0,bun=i%3===1;
     const figure=new T.Group(),limbs=[];
     figure.name=path.name;figure.scale.setScalar([1,.94,1.04,.98][i%4]);
-    const torso=joint(figure,'Jacket, pack and portrait',[0,0,0],shell=>{
+    const outfit=i%outfits.length;
+    const look=[outfit,shirt,fan,cyclist,path.backpack!==false].join('/');
+    const torso=joint(figure,'Jacket, pack and portrait',[0,0,0],look,shell=>{
       shell(shirt,[[.91,.146,.093],[.99,.178,.125],[1.29,.204,.128],[1.39,.211,.111],[1.455,.114,.09]]);
       shell(skin,[[1.41,.064,.061],[1.52,.068,.078]]);
       shell(skin,[[1.488,.053,.055,0,.027],[1.54,.105,.105,0,.018],[1.635,.118,.113],[1.699,.099,.098]]);
@@ -88,10 +99,10 @@ export function createCampusWalkerFactory(T){
       cycle=makeCampusCycle(T,figure,shirt,skin,pants);
     }
     for(const side of cyclist?[]:[-1,1]){
-      const leg=joint(figure,'Thigh',[side*.095,.96,0],shell=>{
+      const leg=joint(figure,'Thigh',[side*.095,.96,0],outfit,shell=>{
         shell(pants,[[-.421,shorts?.091:.078,shorts?.086:.077,0,.008],[-.389,.078,.077,0,.008],[-.127,.091,.105],[-.017,.098,.11],[.021,.079,.092]]);
       });
-      const knee=joint(leg,'Shin and sneaker',[0,-.415,0],draw=>{
+      const knee=joint(leg,'Shin and sneaker',[0,-.415,0],outfit,draw=>{
         const shell=(color,rings,sides)=>draw(color,rings.map(([y,...ring])=>[y+.415,...ring]),sides);
         if(shorts){
           shell(skin,[[-.839,.047,.043],[-.67,.062,.067,0,-.014],[-.447,.062,.071],[-.355,.073,.077]]);
@@ -101,7 +112,7 @@ export function createCampusWalkerFactory(T){
         shell('#4c4a41',[[-.926,.075,.125,0,.035],[-.884,.082,.135,0,.038],[-.848,.068,.094,0,.017],[-.818,.058,.066]]);
         shell('#d5ccaf',[[-.95,.081,.131,0,.041],[-.924,.083,.134,0,.041]],8);
       });
-      const arm=joint(figure,'Sleeve and hand',[side*.209,1.377,0],shell=>{
+      const arm=joint(figure,'Sleeve and hand',[side*.209,1.377,0],[skin,shirt,side,side===-1&&path.carry].join('/'),shell=>{
         if(side===-1 && path.carry==='instrument'){
           // A dark molded fiddle case with a narrow neck and brass latches.
           shell('#343d39',[[-.91,.052,.10,-.03],[-.86,.082,.17,-.03],[-.67,.088,.19,-.03],[-.58,.071,.136,-.03],[-.32,.05,.085,-.03],[-.29,.035,.065,-.03]]);
@@ -124,7 +135,7 @@ export function createCampusWalkerFactory(T){
     let drink;
     if(!cyclist && (path.coffee || (path.mappedSidewalk && i%4===1))){
       const hand=limbs[1].arm;
-      drink=joint(hand,'Takeaway coffee',[.015,-.42,.115],shell=>{
+      drink=joint(hand,'Takeaway coffee',[.015,-.42,.115],'cup',shell=>{
         shell('#debf8a',[[0,.036,.036],[.12,.048,.048]]);
         shell('#f1e5ce',[[.12,.052,.052],[.137,.050,.050]]);
         shell('#995e37',[[.043,.042,.042],[.078,.045,.045]]);

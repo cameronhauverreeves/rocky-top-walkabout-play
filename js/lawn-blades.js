@@ -5,7 +5,7 @@ import { groundHeight } from './elevation.js';
 const tileSize=4;
 const updateDistance=.95;
 const closeCut={ name:'Close-cut grass', rows:19, groups:3, blades:4, spread:.069, startFade:4.8, endFade:8.1 };
-const longerCut={ name:'Lawn blade tips', rows:7, groups:6, blades:3, spread:.205, startFade:9.0, endFade:16.0 };
+const longerCut={ wide:true, name:'Lawn blade tips', rows:7, groups:6, blades:3, spread:.205, startFade:9.0, endFade:16.0 };
 const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 
 function randomGenerator(x,z) {
@@ -18,7 +18,7 @@ function bladeGeometry(T,layer) {
   const random=randomGenerator(layer.rows,17);
   const root=new T.Color('#435735'),leaf=new T.Color('#58753a'),tip=new T.Color('#718846');
   const dry=new T.Color('#929256'),color=new T.Color();
-  const wide=layer===longerCut;
+  const wide=layer.wide;
   for(let tuft=0;tuft<layer.groups;tuft++){
     const angle=(tuft+.8*random())*2.4,r=layer.spread*Math.sqrt((tuft+.5)/layer.groups);
     const cx=r*Math.cos(angle),cz=r*Math.sin(angle);
@@ -136,8 +136,11 @@ function makeTile(sample,ix,iz,layer) {
 
 // sampleLawn returns a finite rendered height only inside grass. It includes
 // the constructed terraces and excludes paths, planting beds and tree wells.
-export function addLawnBlades(T,scene,sampleLawn) {
-  const layers=[bladeLayer(T,scene,closeCut),bladeLayer(T,scene,longerCut)];
+export function addLawnBlades(T,scene,sampleLawn,mobile=false) {
+  // Reduce clump density on phones without changing the underlying lawn,
+  // fade distances, or the sampling used by foot and tire physics.
+  const layers=(mobile ? [{...closeCut,rows:14},{...longerCut,rows:5}] : [closeCut,longerCut])
+    .map(layer=>bladeLayer(T,scene,layer));
   const tiles=new Map();
   let lastX=Infinity,lastZ=Infinity,lastEye=Infinity;
   function update(x,z,eyeY=groundHeight(x,z)+1.72) {

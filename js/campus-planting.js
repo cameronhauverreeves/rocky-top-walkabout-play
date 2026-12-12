@@ -171,8 +171,12 @@ export function prepareCampusPlanting(terrain,network,buildings,landcover,points
   return {trees,shrubs,treeBlocked,clearAt};
 }
 
-function foliageInstances(T,scene,items) {
+function foliageInstances(T,scene,items,mobile) {
   const fine=crownGeometry(T,true),coarse=crownGeometry(T,false),material=canopyMaterial(T);
+  // Keep nearby cutout sprays. Distant branches occupy only a few pixels
+  // on phones, where the printed core alone reads better than tiny alpha cards.
+  const distant=mobile ? crownGeometry(T,false,0) : null;
+  distant?.computeBoundingBox();
   const tiles=new Map(),transform=new T.Object3D(),color=new T.Color(),size=118;
   fine.computeBoundingBox(); coarse.computeBoundingBox();
   for(const leaf of items){
@@ -200,13 +204,15 @@ function foliageInstances(T,scene,items) {
     lastX=x;lastZ=z;lastY=y;
     for(const t of tiles.values()) {
       const dx=Math.max(t.x-x,0,x-t.x-size),dz=Math.max(t.z-z,0,z-t.z-size),dy=Math.max(0,y-t.top);
-      const limit=t.mesh.geometry===fine?99:81;
-      t.mesh.geometry=dx*dx+dz*dz+dy*dy<limit*limit?fine:coarse;
+      const limit=t.mesh.geometry===fine?(mobile?62:99):(mobile?48:81);
+      const far=t.mesh.geometry===distant?142:164;
+      const d2=dx*dx+dz*dz+dy*dy;
+      t.mesh.geometry=d2<limit*limit ? fine : distant && d2>far*far ? distant : coarse;
     }
   };
 }
 
-export function renderCampusPlanting(T,scene,height,planting,extraShrubs=[],terraceHeight) {
+export function renderCampusPlanting(T,scene,height,planting,extraShrubs=[],terraceHeight,mobile=false) {
   const sticks=[],crowns=[];
   const evergreen=['#32594c','#41674e','#45674b','#355d50'];
   const bark=['#76614c','#6c5948','#897056','#635343'];
@@ -260,7 +266,7 @@ export function renderCampusPlanting(T,scene,height,planting,extraShrubs=[],terr
   }
   renderTreeWood(T,scene,sticks);
   const shrubs=planting.shrubs.map(p=>({...p,y:height(p.x,p.z)+p.rootOffset}));
-  return foliageInstances(T,scene,crowns.concat(shrubs,extraShrubs));
+  return foliageInstances(T,scene,crowns.concat(shrubs,extraShrubs),mobile);
 }
 
 export function plantingCoverage(planting,landcover,ways,buildings,waters,overrides) {

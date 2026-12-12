@@ -48,6 +48,9 @@ import {createStudentRiders} from './student-riders.js';
 import {nearbyParkedCars,parkedCarBlocks} from './parked-cars.js';
 import { createTraveler, angleDifference } from './traveler.js';
 import { createFollowCamera } from './follow-camera.js';
+import { bindTouchAction } from './touch-action.js';
+import { mobileResolution } from './mobile-render.js';
+import { bindTouchStick } from './touch-stick.js';
 import { createLookControls } from './look-controls.js';
 import { createFlight, crashSpeed, findLanding } from './flight-physics.js';
 import { advanceDrop, startDrop } from './ground-drop.js';
@@ -72,6 +75,9 @@ const intro = get('intro');
 const inspectButton = get('inspect-button');
 const joystick = get('touch-move');
 const touchQuery = matchMedia('(pointer: coarse)');
+// The GPU budget is chosen once per world, even if a trackpad connects.
+const mobile = touchQuery.matches;
+const resolution = mobile ? mobileResolution() : null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const player = { x: 0, z: 30, yaw: 0, pitch: 0.02, altitude: 0, fallSpeed: null };
 let walkAirX = 0, walkAirZ = 0;
@@ -209,7 +215,7 @@ function refreshLookHints() {
   get('look-hint').textContent = look.locked ? 'Move mouse to look · Esc for cursor' :
     look.canLock ? 'Drag or click to look' : 'Drag to look';
   get('look-instructions').textContent = manual
-    ? touch ? 'Swipe the scene to look around. Tap Center view to look ahead again.' :
+    ? touch ? 'Swipe the scene to look around. Tap ◎ to face forward again.' :
       'Drag the scene or pan with two fingers on a trackpad to look around. ' +
       (look.canLock ? 'You can also click for mouse look and press Esc to release the cursor. ' : '') +
       'Press C to look ahead again.'
@@ -325,7 +331,8 @@ function makeAtmosphere() {
   sunLight = sun;
   sun.position.copy(afternoonSun);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  const size = mobile ? 1024 : 2048;
+  sun.shadow.mapSize.set(size, size);
   Object.assign(sun.shadow.camera, { left: -135, right: 135, top: 135, bottom: -135, near: 1, far: 585 });
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.12;
@@ -339,8 +346,7 @@ function makeAtmosphere() {
 async function initializeWorld(showStage) {
   try {
     await showStage(21, 'Lighting the Smokies sky');
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: !mobile, powerPreference: 'high-performance' });
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -351,7 +357,7 @@ async function initializeWorld(showStage) {
     camera = new THREE.PerspectiveCamera(60, 1, 0.18, 8200);
     camera.rotation.order = 'YXZ';
     makeAtmosphere();
-    const steps = district ? district.buildSteps(THREE, scene) : campusBuildSteps(THREE, scene);
+    const steps = district ? district.buildSteps(THREE, scene) : campusBuildSteps(THREE, scene, {mobile});
     let step = steps.next();
     while (!step.done) {
       await showStage(...step.value);
@@ -398,7 +404,7 @@ async function initializeWorld(showStage) {
     student=createStudentCard(THREE,scene,campus,traveler,{atQuarry,storage:challengeStorage,
       game:challengeGame,challenges,announce,award,showPanel,renderFrame});
     await showStage(92, 'Inking the scenery');
-    applyPosterInks(THREE, scene);
+    applyPosterInks(THREE, scene, {mobile});
     fx = createCrashFx(THREE, scene, camera, {floor:(x,z,y)=>campus.surfaceHeight(x,z,y)});
     resetPosition();
     await showStage(96, 'Drawing the first view');
@@ -425,14 +431,31 @@ async function initializeWorld(showStage) {
   }
 }
 
+let sceneWidth = 0, sceneHeight = 0, sceneRatio = 0;
+function sizeSceneBuffer(width, height) {
+  const dpr = window.devicePixelRatio || 1;
+  const ratio = resolution ? resolution.ratio(width, height, dpr) : Math.min(dpr, 1.65);
+  if (width === sceneWidth && height === sceneHeight && ratio === sceneRatio) return;
+  renderer.setDrawingBufferSize(width, height, ratio);
+  sceneWidth = width;
+  sceneHeight = height;
+  sceneRatio = ratio;
+}
+
 function resize() {
   if (renderer) {
     const { clientWidth: width, clientHeight: height } = stage;
     if (width && height) {
+      if (sceneWidth && (width > height) !== (sceneWidth > sceneHeight)) {
+        clearStick();
+        clearFlightLift();
+        styleRun?.release();
+      }
+      resolution?.reset();
       camera.aspect = width / height;
       camera.fov = baseFov = width <= 560 ? 71 : 60;
       camera.updateProjectionMatrix();
-      renderer.setSize(width, height, false);
+      sizeSceneBuffer(width, height);
       renderFrame();
     }
   }
@@ -544,6 +567,7 @@ function renderFrame(dt = 0) {
   else traveler.render(player,riding,showTraveler,dt,riding && rideType==='scooter',reducedMotion.matches);
   campus.setDetail?.(player.x,player.z,camera.position.y);
   if (active) fx?.applyShake();
+  scene.userData.updateDistanceDetail?.(camera.position);
   renderer.render(scene, camera);
   fx?.clearShake();
 }
@@ -679,6 +703,10 @@ function frame(now) {
   const dt = fx ? fx.scaleTime(realDt) : realDt;
   const unobstructed = get('campus-loader').hidden && (!windowBlurred || !active) &&
     document.visibilityState==='visible' && !document.querySelector('dialog[open]');
+  if (resolution) {
+    if (!unobstructed || !active || story.showing) resolution.reset();
+    else if (resolution.sample(realDt)) sizeSceneBuffer(sceneWidth, sceneHeight);
+  }
   if (unobstructed&&(active||now-lastBackdropFrame>=100)) {
     const oldX = player.x, oldZ = player.z, oldY = player.altitude;
     const before={x:oldX,y:flying?flight.state.y:player.floorY,z:oldZ};
@@ -809,11 +837,6 @@ function walkStep(x, z, slide = false) {
   return true;
 }
 
-function stickAxis(value) {
-  // Thumb drift around the centre should leave the traveler free to coast.
-  return Math.sign(value)*Math.max(0,Math.abs(value)-.10)/.90;
-}
-
 function updatePlayer(dt) {
   orbitHold = Math.max(0, orbitHold - dt);
   updateCenter(dt);
@@ -826,8 +849,8 @@ function updatePlayer(dt) {
   const down = keys.has('ArrowDown') || keys.has('KeyS');
   const right = keys.has('ArrowRight') || keys.has('KeyD');
   const left = keys.has('ArrowLeft') || keys.has('KeyA');
-  const forward = THREE.MathUtils.clamp(Number(up) - Number(down) - stickAxis(stick.z),-1,1);
-  const steer = THREE.MathUtils.clamp(Number(right) - Number(left) + stickAxis(stick.x),-1,1);
+  const forward = THREE.MathUtils.clamp(Number(up) - Number(down) - stick.z,-1,1);
+  const steer = THREE.MathUtils.clamp(Number(right) - Number(left) + stick.x,-1,1);
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
   if (flying) {
     const lift = THREE.MathUtils.clamp(Number(keys.has('Space'))-Number(keys.has('KeyQ'))+flightLift,-1,1);
@@ -844,7 +867,7 @@ function updatePlayer(dt) {
   }
   if (riding) {
     const throttle = traveler.recovering ? 0 : forward;
-    const brake = Number(keys.has('Space') || traveler.recovering);
+    const brake = Number(keys.has('Space') || styleRun?.braking || traveler.recovering);
     const ride = rideType==='scooter' ? traveler.scoot : traveler.ride;
     const oldX=player.x, oldZ=player.z;
     const turn = ride(player,dt,throttle,steer,run || stick.z < -.88,brake);
@@ -1065,7 +1088,7 @@ function setTravelMode(mode, {heldId, target} = {}) {
   if (riding) {
     traveler.reset(player.fallSpeed == null ? traveler.motion.yaw : heading);
     traveler.motion.speed = carriedSpeed;
-    if (mode==='scooter') message = touchQuery.matches ? 'Push forward for throttle · Pull back to brake' : '↑ to accelerate · ← → to steer · ↓ to brake';
+    if (mode==='scooter') message = touchQuery.matches ? 'Push up to accelerate · Hold Brake to stop' : '↑ to accelerate · ← → to steer · ↓ to brake';
     else message = touchQuery.matches ? 'Push up to pedal · All the way to sprint' : '↑ to pedal · ← → to steer · ↓ to brake';
     if (pickup?.occupied) message = (mode==='scooter' ? 'Scooter taken' : 'Bike taken') + ' · ' + message;
   } else traveler.stop();
@@ -1076,6 +1099,7 @@ function setTravelMode(mode, {heldId, target} = {}) {
 }
 
 function updateMode() {
+  styleRun?.release();
   get('view-controls').classList.remove('ride-boosted');
   clearFlightLift();
   get('view-controls').dataset.mode = travelMode();
@@ -1106,9 +1130,9 @@ function updateMode() {
 function updateFlightReward() {
   const earned = challengeGame.flightUnlocked;
   get('flight-lock').toggleAttribute('hidden',earned);
-  get('fly-label').textContent = earned ? 'Fly' : 'Flight · ' + flightProgress();
+  get('fly-label').textContent = earned ? (flying ? 'Flying' : 'Fly') : 'Flight · ' + flightProgress();
   get('fly-button').title = earned ? 'Take off or land (F)' : 'Complete three different challenges to unlock flight';
-  get('fly-button').setAttribute('aria-label',earned ? 'Fly' : 'Flight locked. ' + flightProgress() + ' different challenges completed');
+  get('fly-button').setAttribute('aria-label',earned ? (flying ? 'Land' : 'Fly') : 'Flight locked. ' + flightProgress() + ' different challenges completed');
   get('map-stadium-flight').hidden = !campus || !earned;
 }
 
@@ -1619,7 +1643,7 @@ function startWalkLesson() {
   const began=performance.now();
   const {x,z}=player;
   guideTips.start('walk', [{
-    html: touch?'Push up to walk, all the way to <b>sprint</b>.':'<kbd>W</kbd> to walk · <kbd>A</kbd> <kbd>D</kbd> to turn',
+    html: touch?'Push up to walk. Push fully to <b>sprint</b>.':'<kbd>W</kbd> to walk · <kbd>A</kbd> <kbd>D</kbd> to turn',
     done:()=>Math.hypot(player.x-x,player.z-z)>4 || performance.now()-began>6200,
   }]);
 }
@@ -1794,7 +1818,10 @@ function showPanel(dialog) {
     if (shown !== dialog) shown.close();
   }
   releaseControls();
-  if (!dialog.open) dialog.showModal();
+  if (!dialog.open) {
+    dialog.showModal();
+    dialog.scrollTop = 0;
+  }
   syncSoundPause();
   if (dialog === mapDialog || dialog === helpDialog)
     dialog.querySelector('[data-rescue]').hidden = !active || !campus || story.showing || Boolean(delivery?.animating);
@@ -2253,7 +2280,7 @@ for (const [id,direction] of [['fly-up',1],['fly-down',-1]]) {
 function rollInFlight() {
   if (!flying) return;
   const turn = Number(keys.has('KeyD') || keys.has('ArrowRight')) -
-    Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stickAxis(stick.x);
+    Number(keys.has('KeyA') || keys.has('ArrowLeft')) + stick.x;
   const direction = Math.abs(turn)>.15 ? Math.sign(turn) : flight.state.bank>.08 ? -1 : 1;
   if (!flight.roll(direction) && !flight.state.roll) announce('Gain a little speed and height to roll.');
 }
@@ -2450,34 +2477,33 @@ window.addEventListener('pageshow', event => {
   } else syncSoundPause();
 });
 
-function updateStick(event) {
-  const box = joystick.getBoundingClientRect();
-  let x = (event.clientX - box.left - box.width / 2) / 25;
-  let z = (event.clientY - box.top - box.height / 2) / 25;
-  const length = Math.max(1, Math.hypot(x, z));
-  x /= length;
-  z /= length;
-  stick.x = x;
-  stick.z = z;
-  joystick.firstElementChild.style.transform = 'translate(' + x * 23 + 'px,' + z * 23 + 'px)';
-}
-
-function clearStick() {
-  Object.assign(stick, { x: 0, z: 0, id: null });
-  joystick.firstElementChild.style.transform = '';
-}
-
-joystick.addEventListener('pointerdown', (event) => {
-  if (stick.id !== null) return;
-  stick.id = event.pointerId;
-  joystick.setPointerCapture(event.pointerId);
-  updateStick(event);
+const clearStick = bindTouchStick(joystick, stick);
+for (const button of document.querySelectorAll(
+  '.top-actions button, .view-controls button, #fly-roll, #minimap-button, #guide-toggle, ' +
+  '#challenge-hud, #end-route, #resume-errand, #quarry-race'
+)) bindTouchAction(button);
+bindTouchAction(inspectButton, () => {
+  inspectNearby(pressedRide);
+  pressedRide = undefined;
 });
-joystick.addEventListener('pointermove', (event) => { if (event.pointerId === stick.id) updateStick(event); });
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  joystick.addEventListener(type, (event) => { if (stick.id === event.pointerId) clearStick(); });
+// Stack messages with the current objective on touch screens, leaving
+// the driver and both thumb zones clear even when prompts appear.
+const placeLabel = document.querySelector('.location-label');
+function positionTouchHud() {
+  if (touchQuery.matches) {
+    document.querySelector('.status-bar').prepend(placeLabel);
+    get('activity-overlays').append(get('guide-tip'),get('toast'));
+  } else {
+    const bar = document.querySelector('.scene-bottom');
+    bar.prepend(placeLabel);
+    get('story-box').before(get('guide-tip'));
+    bar.before(get('toast'));
+  }
 }
+positionTouchHud();
 touchQuery.addEventListener('change', () => {
+  positionTouchHud();
+  clearStick();
   joystick.hidden = !active || !touchQuery.matches;
   updateMode();
   refreshLookHints();

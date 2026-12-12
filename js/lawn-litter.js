@@ -1,6 +1,6 @@
 // Only a light scatter under the deciduous crowns. The open, mown center
 // stays clear, as in the photographs of the Humanities lawn.
-export function addLawnLitter(THREE,scene,trees,coverage,terrainHeight) {
+export function addLawnLitter(THREE,scene,trees,coverage,terrainHeight,mobile=false) {
   const chunks=new Map(),meshes=[];
   const tones=['#958344','#ad9149','#9e854c','#958450','#a38b64','#8a7444','#86914e','#92a05d'].map(c=>new THREE.Color(c));
   for(const [x,z,h,r,form,terraced] of trees) {
@@ -11,7 +11,7 @@ export function addLawnLitter(THREE,scene,trees,coverage,terrainHeight) {
     for(let i=0;i<groups;i++){
       const theta=random()*2*Math.PI,offset=(.25+random()*.81)*r;
       const cx=x+Math.cos(theta)*offset,cz=z+Math.sin(theta)*offset;
-      const count=3+Math.floor(random()*8);
+      const count=mobile ? 1+Math.floor(random()*3) : 3+Math.floor(random()*8);
       for(let j=0;j<count;j++){
         const angle=random()*Math.PI*2,d=random()*(.2+r*.37);
         const px=cx+Math.cos(angle)*d,pz=cz+Math.sin(angle)*d;

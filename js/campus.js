@@ -100,7 +100,15 @@ export const landmarks=[
 const stairStart=stepLine.points[5];
 export const spawn={x:stairStart[0],z:stairStart[1],yaw:Math.atan2(stairStart[0]-ayresFrame.x,stairStart[1]-ayresFrame.z),pitch:0.32};
 
-function geometryBatch(THREE,scene) {
+// Unit normals need much less precision than positions. WebGL expands
+// signed normalized bytes back to [-1,1] in the vertex fetch on phones.
+export function packNormals(THREE,geometry) {
+  const values=geometry.attributes.normal.array;
+  const packed=new Int8Array(values.length);
+  for(let i=0;i<values.length;i++)packed[i]=Math.round(values[i]*127);
+  geometry.setAttribute('normal',new THREE.BufferAttribute(packed,3,true));
+}
+function geometryBatch(THREE,scene,mobile) {
   const groups=new Map(),colors=new Map(),detailTiles=[];
   const raisedLawn=triangleIndex(5),treads=triangleIndex(5),eventTurf=triangleIndex(5);
   const pavingKeys=new Set(['asphalt','street-asphalt','concrete','pavers','aggregate','tactile']);
@@ -187,6 +195,7 @@ function geometryBatch(THREE,scene) {
       const indices=g.indices.subarray(0,g.used);
       geometry.setIndex(new THREE.BufferAttribute(g.count<=65535?Uint16Array.from(indices):indices.slice(),1));
       geometry.computeVertexNormals();geometry.computeBoundingSphere();
+      if(mobile)packNormals(THREE,geometry);
       const mesh=new THREE.Mesh(geometry,material);
       mesh.name='Campus '+(key==='street-asphalt'?'asphalt':key);mesh.receiveShadow=true;
       mesh.castShadow=key.startsWith('walls-')||key==='structure'||key==='roof-aerial'||key==='window-reveals';
@@ -277,7 +286,9 @@ function* addGround(THREE,scene,height,surfaces,approach,union,stadium,coverage,
       g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
       tiles.push(g);
       sampledTerrain.add(xs,zs,g.attributes.position.array);
-      const mesh=new THREE.Mesh(g,material);mesh.receiveShadow=true;mesh.name='USGS terrain';scene.add(mesh);
+      const mesh=new THREE.Mesh(g,material);mesh.receiveShadow=true;mesh.name='USGS terrain';
+      if(nx>=2 && nz>=2)mesh.userData.terrainGrid={nx,nz};
+      scene.add(mesh);
     }
   }
   return {height:sampledTerrain.height,bikeSurface:finish.bikeSurface,tiles,tileAt};
@@ -438,7 +449,7 @@ function addPaths(batch,network,height,sticks,hardscape,edges) {
   return {...sidewalks,railBlocked};
 }
 
-function* installModels(THREE,scene) {
+function* installModels(THREE,scene,mobile) {
   function place(id,frame,localX,localZ,scaleX,scaleY,scaleZ,base){
     const {object}=landmarkModel(THREE,id);
     const root=new THREE.Group();root.position.set(frame.x,base,frame.z);
@@ -459,7 +470,7 @@ function* installModels(THREE,scene) {
   yield [73, 'Building the stadium concourses'];
   addNeylandStructure(THREE,stadiumRoot);
   yield [74, 'Painting Shields–Watkins Field'];
-  addNeylandGameDay(THREE,stadiumRoot);
+  addNeylandGameDay(THREE,stadiumRoot,mobile);
   place('torch',{x:torch.x,z:torch.z,ux:1,uz:0},-39,25,1,1,1,survey(torch.x,torch.z));
 }
 
@@ -551,11 +562,11 @@ export function buildCampus(THREE,scene){
   return step.value;
 }
 
-export function* campusBuildSteps(THREE,scene){
+export function* campusBuildSteps(THREE,scene,{ mobile=false }={}){
   yield [23, 'Laying out campus streets'];
   const {bounds}=geoMeta;
   const network=buildSurfaceNetwork(ways,survey);
-  const batch=geometryBatch(THREE,scene),sticks=[];
+  const batch=geometryBatch(THREE,scene,mobile),sticks=[];
   const hardscape=createHardscape(survey);
   const pavingEdges=createPavingEdges();
   const hperStreet=addHperRoads(THREE,batch,survey,hardscape);
@@ -586,6 +597,7 @@ export function* campusBuildSteps(THREE,scene){
   yield [37, 'Coloring the campus grounds'];
   const ground=yield* addGround(THREE,scene,survey,network,approach,unionLandscape,stadiumLandscape,coverage,hardscape,hill,districtStreet);
   pavingEdges.finish(THREE,ground,(x,z)=>hardscape.roads.height(x,z)??sidewalks.height(x,z)??hardscape.pavement.height(x,z));
+  if(mobile)for(const tile of ground.tiles)packNormals(THREE,tile);
   function visibleGroundHeight(x,z){
     const base=ground.height(x,z);
     if(base!==undefined)return Math.max(base,pavingEdges.height(x,z)??base);
@@ -619,7 +631,7 @@ export function* campusBuildSteps(THREE,scene){
   for(const water of waters)waterMesh(THREE,scene,water,riverMaterial);
   const regionalHeight=addKnoxvilleSetting(THREE,scene,ground.height,riverMaterial);
   yield [72, 'Building Neyland Stadium'];
-  yield* installModels(THREE,scene);
+  yield* installModels(THREE,scene,mobile);
   yield [75, 'Raising the stadium gates'];
   const inNeylandFacade=addNeylandExterior(THREE,scene);
   addStadiumPassages(THREE,scene);
@@ -627,7 +639,7 @@ export function* campusBuildSteps(THREE,scene){
   yield [76, 'Planting the campus trees'];
   drawFurniture(THREE,scene,survey);
   const plantingHeight=(x,z)=>Math.max(batch.raisedLawn.height(x,z)??-Infinity,visibleGroundHeight(x,z)??survey(x,z));
-  const showPlantDetail=renderCampusPlanting(THREE,scene,plantingHeight,planting,[...pedWalk.shrubs,...hill.groundShrubs(visibleGroundHeight)],unionLandscape.surface);
+  const showPlantDetail=renderCampusPlanting(THREE,scene,plantingHeight,planting,[...pedWalk.shrubs,...hill.groundShrubs(visibleGroundHeight)],unionLandscape.surface,mobile);
   drawPoles(THREE,scene,sticks);
   yield [80, 'Filling in the lawns'];
   const lawnHeight=(x,z)=>{
@@ -635,8 +647,8 @@ export function* campusBuildSteps(THREE,scene){
     if(lawn!==undefined)return Math.max(lawn,visibleGroundHeight(x,z)??lawn);
     if(coverage.isTurf(x,z))return visibleGroundHeight(x,z);
   };
-  const grass=addLawnBlades(THREE,scene,lawnHeight);
-  const showLeafLitter=addLawnLitter(THREE,scene,planting.trees,coverage,visibleGroundHeight);
+  const grass=addLawnBlades(THREE,scene,lawnHeight,mobile);
+  const showLeafLitter=addLawnLitter(THREE,scene,planting.trees,coverage,visibleGroundHeight,mobile);
   function setDetail(x,z,eyeY){
     batch.setDetail(x,z);
     badminton.setDetail(x,z,eyeY);

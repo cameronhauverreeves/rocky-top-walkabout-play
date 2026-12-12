@@ -1,0 +1,200 @@
+.trick-pad .ride-brake {display:none}
+
+@media (pointer:coarse) {
+  body {overscroll-behavior:none;-webkit-text-size-adjust:100%}
+  .app {
+    --left:max(10px,env(safe-area-inset-left));
+    --right:max(10px,env(safe-area-inset-right));
+    --stick:clamp(106px,29vw,130px);
+    --actions:clamp(128px,35vw,158px);
+    --pad-bottom:76px;
+    --map:clamp(114px,31vw,158px);
+    grid-template-rows:50px minmax(0,1fr) 22px;
+    padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom);
+    background:#1d3838;
+    -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  .app :is(button,a) {touch-action:manipulation}
+  .topbar,.status-bar {padding-inline:var(--left) var(--right)}
+  .top-actions {gap:5px}
+  .top-actions :is(#help-button,#campus-sound,#map-button) {min-width:44px}
+  .top-actions .tool-button {min-width:44px;min-height:44px;padding:0 9px}
+  #record-button {white-space:nowrap}
+  .brand {min-height:44px;min-width:44px}
+  .brand-location,.top-actions kbd,#sound-label,
+  .status-bar :is(.touch-hint,.status-place),.minimap-title {display:none}
+  .app .tool-button:active,#view-controls button:active {background:#ffb356;color:#183632}
+  .stage :is(.minimap-card,.landmark-card,.view-controls,.inspect-button,.toast) {backdrop-filter:none}
+  #scene:focus {outline:none}
+  .status-bar {display:flex;align-items:center;gap:12px;font-size:10px}
+  .status-credit {flex:none;margin-left:auto;white-space:nowrap}
+  .status-bar .location-label {
+    position:static;padding:0;max-width:none;min-width:0;gap:6px;
+    background:transparent;box-shadow:none;backdrop-filter:none;border:none;font-size:10px;
+  }
+  #area-label {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  .app:has(:is(#intro,#story-box):not([hidden])) .location-label,
+  .stage:has(#story-box:not([hidden])) :is(.flight-pad,.trick-pad,.guide-tip) {display:none}
+
+  /* Reserve both bottom corners. Keep the controls fixed when prompts change. */
+  .stage .scene-bottom {
+    inset:auto var(--right) 8px var(--left);
+    display:flex;justify-content:center;
+  }
+  #view-controls {width:min(100%,420px);gap:2px;padding:3px}
+  #view-controls button {min-height:44px;min-width:44px;padding:0 6px;flex:1 0 auto;font-size:13px}
+  #view-controls :is(#center-view,#home-button) {flex:0 0 44px;font-size:21px}
+  #view-controls #center-view {font-size:0}
+  #center-view .center-icon {display:inline-block;font-size:22px;margin:0}
+  #center-view:active .center-icon {color:inherit}
+  #view-controls .ride-readout {justify-content:center;flex:1 1 auto}
+  .stage .touch-move {
+    touch-action:none;width:var(--stick);height:var(--stick);
+    left:calc(var(--left) + 6px);bottom:var(--pad-bottom);
+    border:2px solid #ffedcc9c;box-shadow:0 3px 10px #14292447,inset 0 2px 6px #10221e55;
+    background:#15312fc2;
+  }
+  .touch-move::before {
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23fff1cf' stroke-linejoin='round' stroke-linecap='round' stroke-width='3'%3E%3Cpath d='M43 14l7-6 7 6M43 21l7-6 7 6' stroke='%23ffb558'/%3E%3Cpath d='M43 86l7 6 7-6M14 43l-6 7 6 7M86 43l6 7-6 7' opacity='.78'/%3E%3C/svg%3E");
+  }
+  .touch-move span {
+    position:relative;width:42%;height:42%;background:linear-gradient(#ffc476,#f5993c);
+    border:2px solid #ffdc9a;box-shadow:0 3px 0 #8e4d27,0 5px 8px #0b211f88;
+  }
+  .touch-move.held {border-color:#ffd89c;background-color:#163633e6}
+  .touch-move.full-forward {border-color:#ffa745;box-shadow:0 0 0 4px #f490344d}
+  #stage :is(.trick-pad,.flight-pad) {
+    right:calc(var(--right) + 4px);bottom:var(--pad-bottom);
+    width:var(--actions);display:grid;gap:7px;grid-template-columns:1fr 1fr;
+  }
+  #stage :is(.trick-pad,.flight-pad) button {
+    display:flex;justify-content:center;align-items:center;touch-action:none;
+    padding:0 4px;min-width:0;min-height:clamp(46px,6.9dvh,58px);
+    border:1px solid #ffebbf9e;border-radius:14px;box-shadow:0 3px #162d29a6;
+    background:#193b37ed;color:var(--ink);font:750 14px/1 system-ui,sans-serif;
+  }
+  #stage :is(.ride-brake,#fly-roll) {grid-column:span 2;border-color:#ffb45b}
+  #stage :is(.ride-brake,#fly-roll):not(.held,:active) {color:#ffbd71}
+  #stage :is(.trick-pad,.flight-pad) button:is(.held,:active) {
+    color:#15332f;background:var(--accent);box-shadow:inset 0 2px 3px #713e1b55;
+  }
+  #inspect-button {
+    right:calc(var(--right) + 4px);bottom:calc(var(--pad-bottom) + 12px);
+    min-height:52px;max-width:calc(100% - var(--left) - var(--stick) - var(--right) - 24px);
+    white-space:normal;justify-content:center;padding:8px 12px;gap:.25em;
+    line-height:1.25;font-size:14px;border-radius:12px;box-shadow:0 3px #162d29a6;
+  }
+  #inspect-button.ride-action {display:block}
+  #inspect-button:active {background:#ffce89;color:#132e2d}
+  .stage:has(.trick-pad:not([hidden])) #inspect-button {bottom:calc(var(--pad-bottom) + 133px)}
+  #activity-overlays :is(.toast,.guide-tip) {
+    position:static;transform:none;width:fit-content;max-width:100%;pointer-events:none;
+    line-height:1.3;font-size:13px;padding:8px 10px;text-align:left;order:1;
+  }
+  #activity-overlays:has(.guide-tip:not([hidden])) .toast {display:none}
+  .location-separator {display:inline}
+  .hud-rail {top:8px;right:var(--right);width:var(--map);gap:5px;grid-template-columns:minmax(0,1fr)}
+  .minimap-card {padding:4px}
+  #minimap {height:clamp(64px,11dvh,100px)}
+  #guide-toggle {min-height:44px;padding:0 4px;width:100%;font-size:11px}
+  .hud-rail:has(.guide-open) {z-index:6}
+  .hud-rail .landmark-card.guide-open {
+    width:218px;display:flex;flex-direction:column;justify-self:end;max-height:calc(100dvh - 300px);
+    min-height:116px;background:#1b3634;
+  }
+  .guide-open .landmark-heading {align-items:center;gap:4px}
+  .guide-open .landmark-heading h2 {font-size:17px}
+  .guide-open .progress-count {font-size:10px;padding:3px}
+  .guide-open .eyebrow {display:none}
+  #guide-fold {border-radius:6px;background:#ffffff0c;color:var(--ink);font-size:17px}
+  .guide-open .progress-track {margin-top:0;flex:none}
+  .guide-open .landmark-list {max-height:none;min-height:0}
+  .guide-open .stop,#guide-fold,#end-route {min-height:44px}
+  #guide-fold,#end-route {width:44px}
+  #activity-overlays {
+    top:8px;left:var(--left);width:min(292px,calc(100% - var(--left) - var(--right) - var(--map) - 8px));
+  }
+  #activity-overlays :is(#resume-errand,#quarry-race) {min-height:44px}
+  #challenge-hud {padding:7px 9px;gap:4px}
+  #challenge-next {font-size:15px}
+  #challenge-turn {font-size:12px}
+  #challenge-hud :is(.challenge-hud-head,.challenge-readings) {gap:5px}
+  .challenge-readings {font-size:11px}
+}
+
+@media (pointer:coarse) and (max-width:740px) {
+  .brand>span:last-child,#map-button span:not(.icon-map),#help-button span:not(.icon-help),#elevation-label {display:none}
+  .topbar {gap:4px}
+  .top-actions .tool-button {padding-inline:6px;font-size:12px}
+  #help-button .icon-help {width:19px;height:19px;font-size:13px}
+  #view-controls .ride-readout {flex-direction:column;gap:2px;padding:0 6px}
+  :is(#scooter-speed,#bike-speed) {border:none;padding:0;margin:0}
+}
+@media (pointer:coarse) and (max-width:360px) {
+  .brand {display:none}
+  .top-actions {gap:3px;flex:1;justify-content:space-between}
+  #view-controls button {padding-inline:3px;font-size:12px}
+  #view-controls .ride-readout {font-size:11px}
+  #challenge-next {font-size:14px}
+  #challenge-turn,.challenge-readings {font-size:11px}
+}
+
+/* In landscape the travel strip fits between the player's thumbs. */
+@media (pointer:coarse) and (orientation:landscape) and (max-height:540px) {
+  .app {
+    grid-template-rows:45px minmax(0,1fr) 18px;
+    --stick:clamp(94px,31dvh,120px);--pad-bottom:14px;
+    --actions:clamp(120px,18vw,150px);--map:clamp(112px,16vw,138px);
+  }
+  .brand-title {font-size:15px}
+  .top-actions .tool-button {border-color:transparent;background:transparent;padding-inline:6px}
+  #stage .scene-bottom {inset:auto calc(var(--right) + var(--actions) + 12px) 6px calc(var(--left) + var(--actions) + 12px)}
+  #view-controls {width:auto;max-width:100%;padding:1px}
+  #view-controls button {padding:0 10px}
+  .hud-rail {top:5px;gap:3px}
+  .hud-rail:has(.guide-open) .minimap-card {display:none}
+  .hud-rail .landmark-card.guide-open {max-height:calc(100dvh - 84px - env(safe-area-inset-bottom))}
+  #minimap {height:clamp(44px,15dvh,70px)}
+  #stage :is(.trick-pad,.flight-pad) button {min-height:clamp(44px,13dvh,52px)}
+  #stage #inspect-button {
+    left:50%;transform:translateX(-50%);right:auto;bottom:60px;
+    max-width:calc(100% - 2 * var(--actions) - var(--left) - var(--right) - 20px);
+    width:max-content;min-height:44px;
+  }
+  #stage:not(:has(.trick-pad:not([hidden]))) #inspect-button {
+    left:auto;right:calc(var(--right) + 4px);bottom:var(--pad-bottom);transform:none;
+    max-width:var(--actions);padding:8px 5px;
+  }
+  #activity-overlays {
+    --rail:var(--map);top:5px;max-width:min(35%,268px);gap:3px;
+    --middle:calc(100vw - var(--left) - 100% - var(--rail) - var(--right) - 20px);
+  }
+  #activity-overlays :is(.toast,.guide-tip) {font-size:12px;padding:6px 8px}
+  #activity-overlays:has(> :not([hidden],.guide-tip,.toast,.style-score)) :is(.toast,.guide-tip),
+  #activity-overlays .style-score {
+    position:absolute;left:calc(100% + 10px);top:3px;bottom:auto;translate:none;
+    max-width:var(--middle);width:max-content;
+  }
+  #activity-overlays:has(.style-score:not([hidden])) :is(.toast,.guide-tip) {display:none}
+  #challenge-hud {padding:5px 7px;gap:2px}
+  #challenge-next {font-size:14px}
+  #challenge-bend:not([hidden]) + #challenge-turn {display:none}
+  #activity-overlays .style-score small {font-size:10px}
+  #stage :is(.trick-pad,.flight-pad) {gap:6px}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:335px) {
+  .app {--pad-bottom:8px;--stick:92px}
+  .hud-rail {grid-template-columns:90px var(--map);width:auto;align-items:start}
+  .hud-rail #guide-toggle {grid-row:1;grid-column:1;white-space:normal;line-height:1.45}
+  .hud-rail:has(.guide-open) {grid-template-columns:auto}
+  #activity-overlays {--rail:calc(94px + var(--map))}
+  #activity-overlays .guide-tip-mark {display:none}
+  #challenge-hud .challenge-hud-head {display:none}
+  #challenge-turn {font-size:11px}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-width:700px) {
+  #view-controls button {padding:0 4px;font-size:12px}
+  #stage .scene-bottom {left:calc(var(--left) + var(--stick) + 9px);right:calc(var(--right) + var(--actions) + 9px)}
+}

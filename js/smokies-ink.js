@@ -1,3 +1,5 @@
+import { distantGround } from './mobile-render.js';
+
 // Each row is a progression from dense ink to the colour of the stock.
 // Interpolating between adjacent inks keeps tiny windows, signs and faces legible.
 const pigment = {
@@ -53,7 +55,41 @@ function inkTable(T) {
   return texture;
 }
 
-export function applyPosterInks(T, scene) {
+// Keep terrain, all skyline silhouettes and the collision meshes in place.
+// Only static surface accents that become sub-pixel at a distance drop out.
+function phoneDetails(T,scene) {
+  const ranges=new Map([
+    ['Campus mark',245],['Campus trim',235],['Campus tactile',120],
+    ['Parked cars',475],['Neyland bronze inscriptions',150],
+  ]);
+  const tiles=[],wood=new T.CylinderGeometry(.73,1,1,4,1,true);
+  wood.computeBoundingBox();
+  for (const mesh of scene.children) {
+    if(!mesh.isMesh || !mesh.visible) continue;
+    const trunk=mesh.userData.treeWood;
+    const grid=mesh.userData.terrainGrid;
+    const range=ranges.get(mesh.name);
+    if (!range&&!trunk&&!grid) continue;
+    if (!mesh.isInstancedMesh&&!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+    const sphere=mesh.boundingSphere??mesh.geometry.boundingSphere;
+    const far=grid && distantGround(T,mesh.geometry,grid.nx,grid.nz);
+    if (sphere) tiles.push({mesh,geometry:mesh.geometry,sphere,range,trunk,far});
+  }
+  const last=new T.Vector3(Infinity,Infinity,Infinity);
+  scene.userData.updateDistanceDetail=eye=>{
+    if (eye.distanceToSquared(last)<9) return;
+    last.copy(eye);
+    for (const {mesh,sphere,range,trunk,geometry,far} of tiles) {
+      const d=eye.distanceTo(sphere.center)-sphere.radius;
+      if(far) mesh.geometry=d>(mesh.geometry===far?330:370)?far:geometry;
+      else if(trunk) mesh.geometry=d>(mesh.geometry===wood?108:130)?wood:geometry;
+      else mesh.visible=d<range+(mesh.visible?16:0);
+    }
+  };
+}
+
+export function applyPosterInks(T, scene, {mobile=false}={}) {
+  if(mobile) phoneDetails(T,scene);
   const ink=inkTable(T), materials=new Set();
   scene.traverse(obj=>{
     if(obj.material)for(const mat of [].concat(obj.material)) materials.add(mat);

@@ -12,12 +12,17 @@ function report(value, message) {
 }
 
 // Give the browser a paint between CPU-heavy pieces of the 3D world build.
-function showStage(value, message) {
+let lastPaint = -Infinity;
+async function showStage(value, message) {
   report(value, message);
-  return new Promise(resolve => {
+  // Several quick build steps can share a frame. Keep the first paint and
+  // the last two (first render and completion) even on a fast connection.
+  if (value < 96 && performance.now() - lastPaint < 24) return;
+  await new Promise(resolve => {
     if (document.hidden) setTimeout(resolve, 0);
     else requestAnimationFrame(() => setTimeout(resolve, 0));
   });
+  lastPaint = performance.now();
 }
 
 async function launch() {

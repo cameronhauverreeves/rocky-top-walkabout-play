@@ -96,25 +96,31 @@ function rideControls(stage,tricks){
   const pad=document.createElement('div');
   pad.className='trick-pad';
   pad.hidden=true;
-  pad.setAttribute('role','group');pad.setAttribute('aria-label','Ride tricks');
+  pad.setAttribute('role','group');pad.setAttribute('aria-label','Ride controls');
+  let braking=false;
   const buttons=[];
-  for(const [key,name,tip] of [['J','Hop','Tap to hop, hold for wheelie'],['K','Drift','Hold while turning, release to boost']]){
+  for(const [key,name,tip] of [['J','Hop','Tap to hop, hold for wheelie'],['K','Drift','Hold while turning, release to boost'],[null,'Brake','Hold to brake']]){
     const button=document.createElement('button');
     button.type='button';button.title=tip;button.setAttribute('aria-label',tip);
-    button.setAttribute('aria-keyshortcuts',key);
-    button.innerHTML='<kbd>'+key+'</kbd>'+name;
+    if (key) {
+      button.setAttribute('aria-keyshortcuts',key);
+      button.innerHTML='<kbd>'+key+'</kbd>'+name;
+    } else {
+      button.className='ride-brake';
+      button.textContent=name;
+    }
     pad.append(button);
     let heldBy;
     function press(id){
       if(heldBy!=null||pad.hidden||document.querySelector('dialog[open]'))return;
       heldBy=id;
-      if(key==='J')tricks.press();else tricks.drift=true;
+      if(!key)braking=true;else if(key==='J')tricks.press();else tricks.drift=true;
       button.classList.add('held');
     }
     function release(id,cancel=false){
       if(heldBy==null || heldBy!==id)return;
       heldBy=null;
-      if(key==='J')tricks.release(cancel);else tricks.drift=false;
+      if(!key)braking=false;else if(key==='J')tricks.release(cancel);else tricks.drift=false;
       button.classList.remove('held');
     }
     button.addEventListener('pointerdown',e=>{
@@ -124,13 +130,22 @@ function rideControls(stage,tricks){
     for(const type of ['pointerup','pointercancel','lostpointercapture']){
       button.addEventListener(type,e=>release(e.pointerId,type!=='pointerup'));
     }
+    buttons.push(()=>release(heldBy,true));
+    if (!key) {
+      button.addEventListener('click',e=>{
+        if(e.detail!==0)return;
+        const pulse=Symbol();
+        press(pulse);
+        setTimeout(()=>release(pulse),450);
+      });
+      continue;
+    }
     button.addEventListener('click',e=>{if(e.detail===0){press(key);release(key);}});
     window.addEventListener('keydown',e=>{
       if(e.code!=='Key'+key||e.metaKey||e.altKey||e.ctrlKey||e.repeat||e.defaultPrevented)return;
       press(key);
     });
     window.addEventListener('keyup',e=>{if(e.code==='Key'+key)release(key);});
-    buttons.push(()=>release(heldBy,true));
   }
   stage.append(pad);
   function release(){for(const reset of buttons)reset();tricks.release(true);}
@@ -139,7 +154,7 @@ function rideControls(stage,tricks){
     if(!visible)release();
     pad.hidden=!visible;
   }
-  return {release,show};
+  return {release,show,get braking(){return braking;}};
 }
 
 function createScoreDisplay(stage){
@@ -217,5 +232,5 @@ export function createRideStyle(T,scene,campus,traveler,{atQuarry=false,onScore=
     controls.show(false);controls.release();tricks.clear();
     chain.reset();awarded=0;display.tick(0,false);paper.update(0,true);
   }
-  return {update,reset,collision,nearMiss,release:controls.release,award:chain.award,boost:chain.boost};
+  return {update,reset,collision,nearMiss,get braking(){return controls.braking;},release:controls.release,award:chain.award,boost:chain.boost};
 }

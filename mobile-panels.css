@@ -1,0 +1,143 @@
+/* Keep the prompt, not a keyboard shortcut, visible during conversations.
+   Let the scenery show through beside the title in short landscape windows. */
+@media (pointer:coarse) {
+  .story-hint {font-size:0}
+  .story-hint kbd {display:none}
+  .story-hint::after {content:"Tap to continue";font-size:12px}
+  #skip-story {min-height:44px;right:max(14px,env(safe-area-inset-right))}
+  .story-box {width:min(640px,calc(100% - 30px - env(safe-area-inset-left) - env(safe-area-inset-right)))}
+  .story-text {padding-right:10px}
+
+  /* The close button must still work after scrolling through a long list
+     of destinations, records or challenges. Leave room for Safari's bars. */
+  dialog[open], #challenge-dialog[open], #map-dialog[open], #student-card[open] {
+    --edge-x:max(8px,env(safe-area-inset-left),env(safe-area-inset-right));
+    max-width:calc(100vw - 2 * var(--edge-x));
+    inset:max(8px,env(safe-area-inset-top)) 0 max(8px,env(safe-area-inset-bottom));
+    margin:auto;
+    max-height:calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)));
+    padding:0 12px 12px;
+    scroll-padding-block:68px 12px;
+    overscroll-behavior:contain;
+    -webkit-text-size-adjust:100%;
+  }
+  dialog[open] > .dialog-head, #student-card[open] > .dialog-head, #challenge-dialog[open] > .dialog-head {
+    position:sticky;top:0;z-index:4;
+    background:inherit;
+    margin:0 0 8px;gap:7px;padding:8px 0;
+    border-bottom:1px solid var(--edge);
+  }
+  dialog .close-button {flex:0 0 44px;min-height:44px;font-size:24px}
+  dialog :is(button,summary,a),.intro-actions button,#skip-story,.story-box {touch-action:manipulation}
+  dialog :is(.record-tabs,.share-row,.layers,.challenge-footer,.challenge-filters) button,
+  dialog :is(.map-walk,.stop,select,summary,.source-link) {min-height:44px}
+  dialog :is(summary,.source-link) {padding-block:12px}
+  dialog .camera-settings label {min-height:44px}
+  #help-dialog #look-instructions {margin:12px 0;color:#ffe1b0;font-size:14px}
+  #help-dialog .control-list div {align-items:start}
+  #help-dialog .control-list dt {color:var(--ink)}
+  #help-dialog [data-rescue] {margin:0;width:100%}
+  #help-dialog [data-rescue] span {display:inline;margin-left:5px}
+
+  #challenge-dialog .challenge-filters button {white-space:nowrap}
+  #challenge-dialog .challenge-card-action {flex-wrap:wrap}
+  #challenge-dialog .challenge-description {font-size:13px}
+  #challenge-dialog:has(#restart-challenge:not([hidden])) {scroll-padding-bottom:76px}
+  #map-dialog .map-zoom button {width:44px;height:44px;font-size:16px}
+  #map-dialog .map-zoom {background:#193331f5}
+  /* Enlarge the touch surface without covering adjacent numbered stops. */
+  #map-dialog .map-marker::before {content:"";position:absolute;inset:-7px}
+  #map-dialog .map-zoom button + button {border-left:1px solid var(--edge)}
+  #map-dialog #building-select {font-size:16px;min-width:0;max-width:100%;width:100%}
+  #map-list {grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 8px}
+  #map-list .stop {min-height:44px;white-space:normal;line-height:1.25}
+  #map-travel-actions {display:grid;gap:6px}
+  #map-travel-actions .map-walk {margin:0}
+  #souvenirs li {line-height:1.3}
+  #souvenirs ul {grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+
+/* Put the campus itself ahead of the district shortcuts. Retain a scroll
+   surface outside the map, whose touch gestures pan and zoom. */
+@media (pointer:coarse) and (orientation:portrait) and (max-width:620px) {
+  #intro .intro-actions {display:grid;grid-template-columns:1.2fr 1fr;max-width:356px}
+  #intro .start-button {padding-inline:7px;min-height:50px}
+  .intro {padding-bottom:clamp(28px,10dvh,100px)}
+  #intro h1 {font-size:min(15vw,78px)}
+  .story-box {bottom:73px}
+  #skip-story {bottom:10px}
+  dialog[open] h2,#student-card h2 {font-size:clamp(22px,6.65vw,29px)}
+  .dialog-head .eyebrow {font-size:9px}
+  #challenge-dialog .challenge-intro {line-height:1.4;margin-bottom:6px}
+  #challenge-dialog:has(#restart-challenge:not([hidden])) .challenge-intro {display:none}
+  #flight-reward {margin:6px 0 10px}
+  #challenge-dialog .challenge-filters {gap:4px}
+  #challenge-dialog .challenge-filters button {font-size:clamp(11px,3.3vw,14px)}
+  #challenge-dialog .challenge-footer button {font-size:13px}
+  #challenge-dialog[open]:has(#restart-challenge:not([hidden])) .challenge-footer {padding:5px;bottom:0}
+  #challenge-list .challenge-copy {gap:5px}
+  #map-dialog[open] {display:flex;flex-direction:column;gap:8px}
+  #map-dialog[open] > * {flex:none;min-width:0;margin:0}
+  #map-dialog .map-tools {gap:6px}
+  #map-dialog .layers,#map-dialog #building-picker {width:100%}
+  #map-dialog .layers button {flex:1}
+  #map-dialog .full-map {height:clamp(185px,39dvh,325px)}
+  #map-dialog .map-instructions {align-items:start;line-height:1.35}
+  #map-dialog :is([data-rescue],.district-options,#map-list,#map-travel-actions,.data-sources) {order:1}
+  #map-dialog [data-rescue] span {display:inline;margin-left:4px}
+  .district-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .district-options .map-walk {margin:0;line-height:1.3}
+  .district-options .map-walk:only-child,.district-options .map-walk:has(+ [hidden]) {grid-column:1 / -1}
+  .district-options .map-walk span {display:block;margin-top:4px}
+  #student-card .record-tabs {position:sticky;top:61px;z-index:2;margin-bottom:10px}
+  #student-card {scroll-padding-top:126px}
+  #student-card .gear button {min-width:0}
+  #student-card .gear i {flex:none}
+  #student-card .gear small {font-size:11px}
+  #souvenirs ul:last-child {grid-template-columns:1fr}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:540px) {
+  #intro .intro-copy {padding-inline:max(6vw,env(safe-area-inset-left)) 10px}
+  #intro .start-button {min-height:44px}
+  #skip-story {bottom:6px}
+  .story-box {padding:13px 16px;min-height:0}
+  .story-text {line-height:1.35}
+  #map-dialog[open],#challenge-dialog[open] {gap:6px 10px}
+  dialog[open] .dialog-head .eyebrow {display:none}
+  dialog[open] > .dialog-head,#student-card[open] > .dialog-head,#challenge-dialog[open] > .dialog-head {
+    padding:3px 0;margin-bottom:0;
+  }
+  #guide-dialog,#help-dialog,#student-card {width:min(760px,calc(100vw - 20px))}
+  dialog[open] h2,#student-card h2 {font-size:24px;margin:0}
+  #challenge-dialog[open] #flight-reward {
+    position:sticky;top:5px;z-index:5;margin:0 56px 0 0;max-width:calc(100% - 295px);
+    align-self:center;pointer-events:none;
+  }
+  #challenge-dialog[open] .challenge-filters {min-width:0;gap:4px}
+  #challenge-dialog[open] .challenge-filters button {font-size:12px}
+  #challenge-dialog[open]:has(#restart-challenge:not([hidden])) .challenge-footer {flex-wrap:nowrap}
+  /* The button column may scroll below the fold. Keep the map and
+     its zoom controls entirely in view, even with the browser bars up. */
+  #map-dialog[open] .full-map {
+    align-self:start; min-height:0;
+    height:clamp(145px,calc(100dvh - max(8px,env(safe-area-inset-top)) - max(8px,env(safe-area-inset-bottom)) - 65px),310px);
+  }
+  #map-dialog[open] .map-zoom button {width:42px;height:42px;min-width:0}
+  #map-dialog[open] .layers button {min-height:40px;padding:3px 6px}
+  #map-dialog[open] #building-select {min-height:42px}
+  #map-dialog[open] :is([data-rescue],.district-travel,#map-regional-route) {min-height:40px}
+  #student-card[open] {display:grid;grid-template-columns:124px minmax(0,1fr);gap:8px 12px}
+  #student-card .dialog-head {grid-column:1 / -1}
+  #student-card .record-tabs {position:sticky;top:56px;align-self:start;display:grid;margin:0;gap:2px}
+  #student-card .record-tabs button {min-height:40px}
+  #student-card .share-row {margin-top:6px}
+}
+@media (pointer:coarse) and (orientation:landscape) and (max-height:320px) {
+  #intro .eyebrow {display:none}
+  #intro h1 {font-size:clamp(26px,11dvh,35px);margin:0 0 7px}
+  #intro #intro-description {font-size:13px;margin-bottom:6px;line-height:1.3}
+  #intro #continue-detail {font-size:11px;line-height:1.1}
+  #student-card .record-tabs {position:static}
+}
+
+#souvenirs li small {display:block;color:var(--muted);font-size:12px;margin-top:2px}

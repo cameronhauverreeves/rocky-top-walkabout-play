@@ -143,7 +143,7 @@ export function canopyMaterial(T) {
 
 // A stratum of lobes with a different outline and center on each level gives
 // the spreading and upright trees a jagged outline before the cutouts are added.
-export function crownGeometry(T,detailed) {
+export function crownGeometry(T,detailed,sprays=detailed?29:14) {
   const p=[],n=[],uv=[],flutter=[],indices=[];
   const sides=detailed?10:5;
   const levels=detailed?[[-.98,.12],[-.75,.54],[-.38,.88],[.10,.98],[.54,.83],[.83,.51],[.99,.13]]:
@@ -162,12 +162,15 @@ export function crownGeometry(T,detailed) {
       vertex(bx*.62,by*.65,bz*.62,bx/len,by*.88/len,bz/len,(1+col/sides*253)/512,(1+(y+1)*126.5)/256);
       if(row && col) {
         const d=row*(sides+1)+col,a=d-sides-2,b=a+1,c=d-1;
-        indices.push(a,c,b,c,d,b);
+        // A distant treetop only needs a single point at each pole.
+        if(!sprays&&row===1) indices.push(0,c,d);
+        else if(!sprays&&row===levels.length-1) indices.push(a,row*(sides+1),b);
+        else indices.push(a,c,b,c,d,b);
       }
     }
   }
   // Close both ends. These small faces are visible when looking up from a path.
-  for(const row of [0,levels.length-1]) {
+  if(sprays) for(const row of [0,levels.length-1]) {
     const start=row*(sides+1);
     for(let i=1;i<sides-1;i++) {
       if(row) indices.push(start,start+i+1,start+i);
@@ -176,7 +179,9 @@ export function crownGeometry(T,detailed) {
   }
   // Overlapping fixed planes follow the actual crown surface. Seen from below
   // or from a flyover, its perimeter consists of clusters of cut leaves.
-  const sprays=detailed?29:14;
+  // At long range the small leaf cards disappear. Broaden the underlying
+  // crown slightly so the treetop silhouette stays full across the swap.
+  if (!sprays) for(let i=0;i<p.length;i++) p[i]*=1.18;
   const center=new T.Vector3(),east=new T.Vector3(),north=new T.Vector3(),corner=new T.Vector3();
   for(let i=0;i<sprays;i++) {
     const a=i*2.39996+.6,y=-.91+1.85*((i+.5)/sprays);
@@ -243,6 +248,7 @@ export function renderTreeWood(T,scene,segments) {
   for(const tile of tiles.values()){
     // The camera recognizes the unnamed trunk cylinders, including on steep banks.
     const mesh=new T.InstancedMesh(geometry,mat,tile.length);
+    mesh.userData.treeWood=true;
     tile.forEach(([a,b,width,color],i)=>{
       origin.fromArray(a);end.fromArray(b);direction.subVectors(end,origin);
       shape.position.copy(origin).lerp(end,.5);shape.scale.set(width,direction.length()+width*.26,width);

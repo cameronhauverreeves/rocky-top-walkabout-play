@@ -14,9 +14,12 @@
   <title>Rocky Top Walkabout · Knoxville Campus Simulator</title>
   <link rel="canonical" href="https://cameronhauverreeves.github.io/rocky-top-walkabout-play/">
   <link rel="icon" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAh0lEQVR4nO3XwQmAMAyF4W7gBm6guzpxi4IlgkmMxBfFHN75/6CXptRlKmQVtN6MiB8QUfGOiIxvS0ACEmACzOPwY8Aa3wcH0Lg34jbAC6ECuLiEsOBEgBbnEHAADVqfiAVY4tYnUgFe8SsICEBCwAAcAgo4QyTgW/+BBDwFCD/NXnGchp3nDXvKxBDiSN5+AAAAAElFTkSuQmCC">
+  <link rel="modulepreload" href="./js/app.js">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./walkabout.css">
   <link rel="stylesheet" href="./ride-style.css">
+  <link rel="stylesheet" href="./mobile-game.css">
+  <link rel="stylesheet" href="./mobile-panels.css">
 </head>
 <body>
   <section id="campus-loader" aria-labelledby="loading-title">
@@ -65,7 +68,7 @@
         <button class="tool-button" id="challenges-button" type="button" hidden>Challenges</button>
         <button class="tool-button" id="campus-sound" type="button" aria-label="Campus sound" aria-pressed="true" title="Mute campus sound"><span class="icon-sound" aria-hidden="true"></span><span id="sound-label">Sound on</span></button>
         <button class="tool-button" id="map-button" type="button" aria-label="Campus map"><span class="icon-map" aria-hidden="true"></span><span>Map</span><kbd>M</kbd></button>
-        <button class="tool-button" id="help-button" type="button"><span class="icon-help" aria-hidden="true">?</span><span>Controls</span></button>
+        <button class="tool-button" id="help-button" aria-label="Controls and help" type="button"><span class="icon-help" aria-hidden="true">?</span><span>Controls</span></button>
       </nav>
     </header>
 
@@ -287,7 +290,7 @@
     <dl class="control-list touch-guide">
       <div><dt>Walk</dt><dd>Push up gently to walk or all the way to sprint. Pull down to back up. Push left or right to turn.</dd></div>
       <div><dt>Travel mode</dt><dd>Tap the ride prompt next to a parked bike or scooter. To take a passing student’s ride, tap the steal prompt beside them. Tap Get off to leave it there. Find a ride shows the nearest one on the map.</dd></div>
-      <div><dt>Ride</dt><dd>Push forward to accelerate, all the way to sprint on a bike. Steer sideways and pull back to brake. To back up, let go at a stop and pull back again. Ride across orange chevrons for a boost.</dd></div>
+      <div><dt>Ride</dt><dd>Push forward to accelerate, all the way to sprint on a bike. Steer sideways. Hold Brake to stop or pull back on the stick. To back up, let go at a stop and pull back again. Ride across orange chevrons for a boost.</dd></div>
       <div><dt>Tricks</dt><dd>Tap Hop, hold it to wheelie, or steer while holding Drift. Chain tricks and boosts for points. Tap ★ for outfits, souvenirs, your report card and postcards.</dd></div>
       <div><dt>Fly</dt><dd>Complete three different challenges to earn Fly. Steer with the stick, push fully forward to boost, and use Climb, Dive or Roll. Tap Land to return to the ground.</dd></div>
       <div><dt>Explore</dt><dd>Tap the minimap to travel or the landmark prompt to inspect.</dd></div>

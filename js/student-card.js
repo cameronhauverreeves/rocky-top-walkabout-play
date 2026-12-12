@@ -181,8 +181,14 @@ export function createStudentCard(T,scene,campus,traveler,{atQuarry,storage,game
       for(const [k,name] of items){
         const li=document.createElement('li'),b=document.createElement('b');b.textContent=icon;
         if(found.includes(k))li.className='earned';
-        else if(icon==='★')li.textContent=clues[k];
-        b.setAttribute('aria-label',found.includes(k)?'Collected':'Missing');li.append(b,name);list.append(li);
+        const label=document.createElement('span');
+        label.textContent=name;
+        if(icon==='★' && !found.includes(k)){
+          const hint=document.createElement('small');
+          hint.textContent=clues[k];
+          label.append(hint);
+        }
+        b.setAttribute('aria-label',found.includes(k)?'Collected':'Missing');li.append(b,label);list.append(li);
       }
       area.append(heading,list);
     }
