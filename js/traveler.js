@@ -382,7 +382,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
       displayedFloor = player.floorY;
       if (dropping) {
         // Until the wheels touch down, keep the chassis with the rider.
-        if (riding) pitch = -Math.sign(motion.speed) * Math.min(.19,player.fallSpeed*.025);
+        if (riding) pitch = -Math.sign(motion.speed) * clamp(player.fallSpeed*.06,-.32,.24);
       } else if (riding) {
         vehicle.frontContact(frontTire,motion.bank);
         const sin = Math.sin(motion.yaw), cos = Math.cos(motion.yaw);
@@ -420,8 +420,15 @@ export function createTraveler(T, scene, campus, groundContactY) {
     root.position.set(player.x,bodyFloor,player.z);
     root.rotation.y = motion.yaw;
     facingX=Math.sin(motion.yaw);facingZ=Math.cos(motion.yaw);
-    rig.rotation.x = motion.slope;
-    rig.rotation.z = lean;
+    const tricks=riding ? motion.tricks : null;
+    const lift=(tricks?.wheelie||0)*.57;
+    const spin=reducedMotion ? 0 : (tricks?.spin||0);
+    // Pivot around the rear axle instead of letting the tire sink through
+    // the pavement. A sliding frame points into the curve ahead of its path.
+    rig.position.y=.53*Math.sin(lift)+(scooting?scooterRadius:.345)*(1-Math.cos(lift));
+    rig.rotation.x = motion.slope+lift;
+    rig.rotation.y = (tricks?.slip||0)+spin*2*Math.PI;
+    rig.rotation.z = lean-.23*Math.sin(spin*Math.PI);
     shade.scale.set(riding ? .88 : .68,riding ? 1.83 : .45,1);
     shade.rotation.x = -Math.PI/2 + motion.slope;
     shade.position.y=.025+displayedFloor-bodyFloor;
@@ -452,5 +459,5 @@ export function createTraveler(T, scene, campus, groundContactY) {
       trails.update(flight,dt);
     } else trails.clear();
   }
-  return {motion, reset, stop, walk, boost, stumble, clip, knockdown, crashRoll, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
+  return {motion, avatar:person.group, scooterModel:scooter.group, reset, stop, walk, boost, stumble, clip, knockdown, crashRoll, drift, daze, events, get tumbling(){return !!tumble;}, get recovering(){return !!tumble || (impact && !impact.glance && impact.age < impact.duration*.50);}, ride:bikePhysics.ride, scoot:scooterPhysics.ride, render, renderFlight};
 }

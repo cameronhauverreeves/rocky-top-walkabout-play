@@ -17,12 +17,36 @@ export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, 
     scene.add(figure);
     // The campus-wide crowd measures its sidewalks only when someone gets close.
     const route=prepareActivity(path,floorHeight,groundContactY,{defer:!!path.crowd});
-    return {...rig,route,reaction:attachReaction(rig,i,floorHeight,canStand),pose:{},baseYaw:0,strideOffset:(i*.91)%6.28};
+    return {...rig,route,reaction:attachReaction(rig,i,floorHeight,canStand),pose:{},baseYaw:0,strideOffset:(i*.91)%6.28,
+      late:path.mappedSidewalk&&!path.talking&&!path.carry&&i%4===0,offset:0};
   });
 
   const nearbyTargets=[];
   const localScenes=createNeighborhoodScenes(T,scene,makePerson,floorHeight,quarry,canStand);
   let lastTime=0;
+  const phone=new T.BoxGeometry(.094,.174,.02);
+  const casing=new T.MeshLambertMaterial({color:'#213d41'}),screen=new T.MeshBasicMaterial({color:'#f6cb8b'});
+  let nextReaction=0;
+  scene.userData.witness=(point)=>{
+    if(lastTime<nextReaction)return;
+    let count=0;
+    for(const w of walkers){
+      if(!w.figure.visible||w.reaction.target.down||w.cycle||w.route.role==='skybridge')continue;
+      const p=w.figure.position,d=Math.hypot(point.x-p.x,point.z-p.z);
+      if(d<1.45||d>21||Math.abs((point.y??point.floorY)-p.y)>3.4)continue;
+      const filming=count%2===0&&!w.drink;
+      if(filming&&!w.phone){
+        const cell=new T.Mesh(phone,casing);cell.name='Caught on camera';
+        cell.position.set(0,-.45,.12);
+        const light=new T.Mesh(phone,screen);
+        light.scale.set(.82,.87,.24);light.position.z=-.011;
+        cell.add(light);w.limbs[1].arm.add(cell);w.phone=cell;
+      }
+      w.witness={start:lastTime+.09*count,x:point.x,z:point.z,filming};
+      if(++count===5)break;
+    }
+    if(count)nextReaction=lastTime+2;
+  };
   const waiting=[];
   function update(time,viewer){
     const delta=time-lastTime;
@@ -37,18 +61,24 @@ export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, 
         if(distance<(160+fillReach)**2)waiting.push([distance,route]);
         continue;
       }
-      sampleActivity(route,reaction.activityTime(time),pose);
+      const since=time-(walker.witness?.start??-Infinity);
+      const watching=since>=0&&since<3.1&&!reaction.target.down;
+      const phase=(time+strideOffset*9)%43;
+      const rushing=walker.late&&phase<7.5&&!watching&&!reaction.target.down;
+      if(delta>0&&delta<.25)walker.offset+=delta*(watching?-1:rushing?1.95:0);
+      sampleActivity(route,reaction.activityTime(time)+walker.offset,pose);
       const distant=viewer && (pose.x-viewer.x)**2+(pose.z-viewer.z)**2>160**2;
       const wasVisible=figure.visible;
       figure.visible=!distant;
       if(!figure.visible)continue;
-      const stride=pose.moving?Math.sin(time*(5.7+route.speed)+strideOffset):0;
+      const stride=pose.moving&&!watching?Math.sin(time*(rushing?11.2:5.7+route.speed)+strideOffset):0;
       const hipDrop=cycle?0:.94*(1-Math.cos(stride*.41))*figure.scale.y;
       figure.position.set(pose.x,pose.y-hipDrop,pose.z);
-      figure.rotation.set(0,walker.baseYaw,0);
+      figure.rotation.set(rushing?.095:0,walker.baseYaw,0,'YXZ');
       if(drink){drink.position.y=-.42;drink.rotation.set(0,0,0);}
       if(wasVisible && delta>0 && delta<.25){
-        const difference=pose.heading-figure.rotation.y;
+        const heading=watching?Math.atan2(walker.witness.x-pose.x,walker.witness.z-pose.z):pose.heading;
+        const difference=heading-figure.rotation.y;
         figure.rotation.y+=Math.atan2(Math.sin(difference),Math.cos(difference))*(1-Math.exp(-delta*9));
       }else figure.rotation.y=pose.heading;
       walker.baseYaw=figure.rotation.y;
@@ -63,8 +93,27 @@ export function addWalkers(T, scene, floorHeight, pathSegments, groundContactY, 
           arm.rotation.x-=route.gesture==='bag'?.38:1.17;arm.rotation.z+=.16;
         }
       }
+      if(walker.phone)walker.phone.visible=watching&&walker.witness.filming;
+      if(watching){
+        if(walker.witness.filming){
+          limbs[1].arm.rotation.set(-1.73,0,-.19);
+          walker.phone.rotation.x=1.73;
+          limbs[0].arm.rotation.x=-.68;
+        }else{
+          figure.rotation.x=.08+.095*Math.abs(Math.sin(since*10));
+          limbs[0].arm.rotation.set(-1.47,0,-.27);
+          limbs[1].arm.rotation.x=-.5;
+        }
+      }else if(rushing&&pose.moving){
+        figure.position.y+=hipDrop+.042*Math.abs(stride);
+        for(const {arm,leg,side} of limbs){
+          arm.rotation.x=-stride*side*.7-.15;
+          leg.rotation.x=stride*side*.65-.1;
+        }
+      }
       if(!cycle){
         reaction.update(time);
+        if(rushing&&pose.moving&&!reaction.target.down)for(const {knee,side} of limbs)knee.rotation.x=Math.max(0,stride*side)*.7;
         nearbyTargets.push(reaction.target);
       }
     }

@@ -41,6 +41,7 @@ export const rideBoostPads=[
   // The ride from Publix to Robinson Hall, where a new story begins: north on
   // Volunteer Boulevard, along Andy Holt Avenue, then down 20th Street. These
   // span the whole carriageway, so either lane catches them.
+  strip('publix-start','University Commons launch',makePath({points:[[-812.3,418.4],[-761.38,393.22]]}),16,1.5,2.8),
   strip('publix-volunteer','Volunteer Boulevard by Publix',way('w464623962'),440,0,2.6),
   strip('publix-volunteer-2','Volunteer Boulevard north',way('w464623962'),520,0,2.6),
   strip('andy-holt-west','Andy Holt Avenue',way('w1312011829'),200,0,2.6),

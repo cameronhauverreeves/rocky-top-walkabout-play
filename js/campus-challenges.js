@@ -3,6 +3,7 @@ import { hillWalk } from './walk-route.js';
 import { campusWays } from './campus-ways.js';
 import { makePath, along, nearestOnSegment } from './campus-surfaces.js';
 import { rideBoostPads } from './ride-boosts.js';
+import { sidequests, medalFor, playSidequest } from './campus-sidequests.js';
 
 function stop(label, cleared, route, extra = {}) {
   const [x, z] = route.at(-1);
@@ -60,6 +61,7 @@ export const challenges = [
       stop('Inspect Ayres Hall', 'Ayres postcard stamped', hillWalk.slice(37), { inspect: 'ayres', marker: 'postcard', radius: 14 }),
     ],
   },
+  ...sidequests,
 ];
 
 const byId = new Map(challenges.map(challenge => [challenge.id, challenge]));
@@ -100,20 +102,23 @@ export function chaseSpeed(chase, gap, spotted, bursting = false) {
 export const flightChallengeGoal = 3;
 const saveKey = 'rocky-top-walkabout:challenges:v1';
 const rideMode = mode => mode === 'bike' || mode === 'scooter';
-const emptyRecord = () => ({ finishes: 0, bestSeconds: null });
+const emptyRecord = () => ({ finishes: 0, bestSeconds: null, medal:null });
 
 function readSave(storage) {
   let data;
   try { data = JSON.parse(storage?.getItem(saveKey) ?? 'null'); } catch { /* Unavailable or damaged save. */ }
-  const records = {}, checkpoints = {};
+  const records = {}, checkpoints = {}, clocks = {};
   const legacyBall = data?.deliveryLayout !== 1;
   for (const { id, timed, steps } of challenges) {
     const saved = data?.checkpoints?.[id];
     if (!(id === 'game-ball' && legacyBall) && !timed && Number.isInteger(saved) && saved > 0 && saved < steps.length) checkpoints[id] = saved;
+    const clock = data?.clocks?.[id];
+    if (checkpoints[id] && Number.isFinite(clock?.elapsed) && clock.elapsed>=0)
+      clocks[id]={elapsed:clock.elapsed, assisted:!!clock.assisted};
     const item = data?.records?.[id];
     if (!Number.isSafeInteger(item?.finishes) || item.finishes <= 0) continue;
-    records[id] = { finishes: item.finishes,
-      bestSeconds: timed && Number.isFinite(item.bestSeconds) && item.bestSeconds > 0 ? item.bestSeconds : null };
+    const bestSeconds = Number.isFinite(item.bestSeconds) && item.bestSeconds > 0 ? item.bestSeconds : null;
+    records[id] = { finishes:item.finishes, bestSeconds, medal:medalFor(id,bestSeconds) };
   }
   const id = data?.active?.id, challenge = byId.get(id);
   // The old football journey started at Hodges and had four different stops.
@@ -121,23 +126,48 @@ function readSave(storage) {
   const step = id === 'game-ball' && legacyBall ? 0 : data?.active?.step;
   const active = challenge && Number.isInteger(step) && step >= 0 && step < challenge.steps.length
     ? { id, step: challenge.timed ? 0 : step, elapsed: 0 } : null;
-  if (active?.step) checkpoints[active.id] = active.step;
-  return { active, records, checkpoints };
+  if (active?.step) {
+    checkpoints[active.id] = active.step;
+    Object.assign(active,clocks[id] ?? {assisted:true});
+  }
+  return { active, records, checkpoints, clocks };
 }
 
 export function createChallenges(storage) {
   const state = readSave(storage);
   let previous = null;
   const definition = () => byId.get(state.active?.id);
-  const target = () => definition()?.steps[state.active.step] ?? null;
+  // A restored pursuit goes straight to update() without calling start().
+  function resetChase() {
+    const step=definition()?.steps[state.active.step];
+    if (!step?.chase) return;
+    step.chase.dir = 1;
+    state.active.travel = step.chase.startAt ?? 0;
+    state.active.pursuit = null;
+    Object.assign(step, chasePose(step.chase,state.active.travel));
+  }
+  resetChase();
+  let heistMarker;
+  const target = () => {
+    const step=definition()?.steps[state.active.step];
+    if (!step?.heist) return step ?? null;
+    // A moving suggestion belongs to this player, never the navigation graph.
+    if (heistMarker?.source!==step) heistMarker={...step,source:step};
+    return heistMarker;
+  };
   const record = id => state.records[id] ?? emptyRecord();
   const checkpoint = id => state.checkpoints[id] ?? 0;
   const completedCount = () => Object.keys(state.records).length;
+  function rememberClock() {
+    const run=state.active;
+    if (run?.step && !definition().timed) state.clocks[run.id]={elapsed:run.elapsed,assisted:!!run.assisted};
+  }
   function save() {
+    rememberClock();
     try {
       // Elapsed times belong to uninterrupted rides. Only checkpoint progress
       // for untimed activities is resumed on the next visit.
-      storage?.setItem(saveKey, JSON.stringify({ deliveryLayout:1, records: state.records, checkpoints: state.checkpoints, active: state.active && {
+      storage?.setItem(saveKey, JSON.stringify({ deliveryLayout:1, records: state.records, checkpoints: state.checkpoints, clocks:state.clocks, active: state.active && {
         id: state.active.id, step: definition().timed ? 0 : state.active.step,
       } }));
     } catch { /* Play still works when storage is full or disabled. */ }
@@ -145,29 +175,32 @@ export function createChallenges(storage) {
 
   function start(id, resume = false) {
     if (!byId.has(id)) return false;
+    rememberClock();
     previous = null;
-    if (!resume) delete state.checkpoints[id];
+    if (!resume) {delete state.checkpoints[id]; delete state.clocks[id];}
     state.active = { id, step: checkpoint(id), elapsed: 0, travel: 0 };
-    for (const step of byId.get(id).steps) if (step.chase) {
-      step.chase.dir = 1;
-      state.active.travel = step.chase.startAt ?? 0;
-      state.active.pursuit = null;
-      Object.assign(step, chasePose(step.chase, state.active.travel));
-    }
+    if (state.active.step) Object.assign(state.active,state.clocks[id] ?? {assisted:true});
+    resetChase();
     save();
     return true;
   }
   function quit() {
-    if (state.active) delete state.checkpoints[state.active.id];
+    if (state.active) {
+      delete state.checkpoints[state.active.id];
+      delete state.clocks[state.active.id];
+    }
     previous = null;
     state.active = null;
     save();
   }
   function interrupt() {
     previous = null;
-    if (!definition()?.timed || state.active.step === 0) return false;
-    state.active.step = 0;
-    state.active.elapsed = 0;
+    if (!definition()?.timed) {
+      if (state.active?.step) save();
+      return false;
+    }
+    if (state.active.step === 0) return false;
+    state.active = {id:state.active.id,step:0,elapsed:0};
     // The stored timed activity already points to the start line.
     return true;
   }
@@ -182,13 +215,15 @@ export function createChallenges(storage) {
       }
       return { type: 'step', id, step, label, elapsed };
     }
-    const old = record(id), personalBest = challenge.timed && (!old.bestSeconds || elapsed < old.bestSeconds);
+    const old = record(id), ranked = elapsed>0 && !state.active.assisted;
+    const personalBest = ranked && (!old.bestSeconds || elapsed < old.bestSeconds);
     const bestSeconds = personalBest ? elapsed : old.bestSeconds;
-    state.records[id] = { finishes: old.finishes + 1, bestSeconds };
+    const medal=medalFor(id,ranked ? elapsed : null);
+    state.records[id] = { finishes: old.finishes + 1, bestSeconds, medal:medalFor(id,bestSeconds) };
     const earnedFlight = old.finishes === 0 && completedCount() === flightChallengeGoal;
     quit();
     const cooled = challenge.cools ? elapsed > challenge.cools : undefined;
-    return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds, earnedFlight, cooled };
+    return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds, medal, sidequest:!!challenge.sidequest, earnedFlight, cooled };
   }
   // A real chase: he rides away from Davy the whole time, just under a
   // scooter's top speed. Davy reels him in, faster off the boost strips, and
@@ -241,16 +276,22 @@ export function createChallenges(storage) {
   // `dt` is wall-clock time, so a race clock counts slow frames too. `frameDt`
   // is the game's own step: a chased rider moves on it, in step with Davy's
   // scooter, so a slow computer never hands the prankster a head start.
-  function update({ x, z, y, mode, dt, frameDt }) {
+  function update(pose) {
+    const { x, z, y, mode, dt, frameDt } = pose;
     const challenge = definition();
     if (!challenge || !Number.isFinite(x) || !Number.isFinite(z)) return null;
+    const seconds = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+    if (challenge.sidequest) return playSidequest(challenge,state.active,pose,seconds,advance);
+    // Delivery clocks start when picking up the item, chase time when the
+    // prankster spots Davy, postcard time at the first stamp.
+    if (!challenge.timed && (state.active.step || state.active.pursuit?.spotted || state.active.elapsed)) {
+      state.active.elapsed+=seconds;
+      if (mode==='fly') state.active.assisted=true;
+    }
     if (mode === 'fly' || (challenge.timed && !rideMode(mode))) {
-      return interrupt() ? { type: 'reset', id: challenge.id, label: 'Return to the start line to race again' } : null;
+      return challenge.timed && interrupt() ? { type: 'reset', id: challenge.id, label: 'Return to the start line to race again' } : null;
     }
     const step = target();
-    const seconds = Number.isFinite(dt) ? Math.max(0, dt) : 0;
-    // A carried coffee cools from the moment Davy takes it.
-    if (challenge.cools && state.active.step > 0) state.active.elapsed += seconds;
     if (step.chase) return pursue(step, x, z, mode, Number.isFinite(frameDt) ? Math.max(0, frameDt) : seconds);
     if (step.inspect || step.interaction) return null;
     if (challenge.timed && previous && Math.hypot(x - previous.x, z - previous.z) > 3 + seconds * 38) {
@@ -298,7 +339,7 @@ export function createChallenges(storage) {
   function inspect(id, pose) {
     return canInspect(id, pose) ? advance() : null;
   }
-  return { start, quit, checkpoint, interrupt, update, inspect, canInspect, interact, canInteract, record,
+  return { start, quit, checkpoint, interrupt, update, inspect, canInspect, interact, canInteract, record, save,
     get completedCount() { return completedCount(); },
     get flightUnlocked() { return completedCount() >= flightChallengeGoal; },
     get active() { return state.active; }, get target() { return target(); } };

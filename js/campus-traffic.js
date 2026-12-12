@@ -34,8 +34,61 @@ export function trafficPlan(routes){
 }
 const ahead=(to,from,route)=>(to-from+route.length)%route.length;
 const nearest=(from,route,list)=>list.reduce((min,s)=>Math.min(min,ahead(s,from,route)),Infinity);
+
+// Cast-iron street covers. Fit each one to the local road plane, skipping
+// crossing paint and grade breaks. Cache the fit as each block comes into view.
+function streetCovers(T,scene,kit,routes,floor){
+  const parts=kit.assembly(new T.Group(),'Ironwork');
+  const disc=new T.CylinderGeometry(1,1,1,24);
+  parts.append(disc,[0,-.018,0],[.366,.036,.366],'#303836');
+  parts.append(disc,[0,.002,0],[.339,.006,.339],'#696858');
+  parts.append(disc,[0,.006,0],[.305,.004,.305],'#38413d');
+  for(let i=-5;i<=5;i++){
+    const x=i*.05;
+    const half=Math.sqrt(.28**2-x*x);
+    parts.box([x,.01,0],[.024,.008,half*2],'#66645a');
+  }
+  for(const z of [-.16,0,.16])parts.box([0,.015,z],[z?.49:.57,.005,.024],'#54564a');
+  const plate=parts.finish().children[0];
+  disc.dispose();
+  const sites=[];
+  for(const route of Object.values(routes)){
+    for(let station=19;station<route.length-10;station+=58){
+      if(!route.crossings.some(c=>Math.abs(c-station)<5))sites.push(routePose(route,station));
+    }
+  }
+  const mesh=new T.InstancedMesh(plate.geometry,plate.material,sites.length);
+  mesh.name='Street covers';mesh.receiveShadow=true;mesh.count=0;mesh.frustumCulled=false;
+  scene.add(mesh);
+  const up=new T.Vector3(0,1,0),normal=new T.Vector3(),pose=new T.Object3D();
+  function fit({x,z,yaw}){
+    const road=groundHeight(x,z)+.11,y=floor(x,z,road);
+    if(!Number.isFinite(y)||Math.abs(y-road)>1.15)return null;
+    const l=floor(x-.36,z,y),r=floor(x+.36,z,y),b=floor(x,z-.36,y),f=floor(x,z+.36,y);
+    const deviation=Math.max(Math.abs(l+r-2*y),Math.abs(b+f-2*y));
+    if(!Number.isFinite(deviation)||deviation>.017||Math.hypot(r-l,f-b)>.12)return null;
+    normal.set(l-r,.72,b-f).normalize();
+    pose.position.set(x,y+.011,z);
+    pose.quaternion.setFromUnitVectors(up,normal);pose.rotateY(yaw);
+    pose.updateMatrix();
+    return pose.matrix.clone();
+  }
+  let lastX=Infinity,lastZ=Infinity;
+  return viewer=>{
+    if(!viewer||Math.abs(viewer.x-lastX)+Math.abs(viewer.z-lastZ)<19)return;
+    lastX=viewer.x;lastZ=viewer.z;mesh.count=0;
+    for(const site of sites){
+      if(Math.abs(site.x-lastX)>94||Math.abs(site.z-lastZ)>94)continue;
+      if(site.fit===undefined)site.fit=fit(site);
+      if(site.fit)mesh.setMatrixAt(mesh.count++,site.fit);
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+  };
+}
+
 export function createCampusTraffic(T,scene,floor,canStand){
   const routes=trafficRoutes({rendered:new Set(campusStreetIds)}),kit=vehicleParts(T),actors=[],visibleTargets=[];
+  const covers=streetCovers(T,scene,kit,routes,floor);
   const stopPose=routePose(routes.union,routes.union.stop);
   const stop=createBusStop(T,scene,kit,stopPose,floor,canStand);
   const root=new T.Group();root.name='Campus street traffic';scene.add(root);
@@ -55,9 +108,29 @@ export function createCampusTraffic(T,scene,floor,canStand){
     actors.push(actor);
   }
   kit.dispose();
+  const bus=actors.find(car=>car.kind==='bus');
+  // Condense a long wait for the next circuit when someone requests a ride.
+  // Start in a gap between vehicles so the shuttle has a clear approach.
+  function callBus(instant=false){
+    if(bus.holding)return;
+    const route=bus.route,remaining=ahead(route.stop,bus.station,route);
+    if(!instant&&remaining<60)return;
+    const union=actors.filter(car=>car.route===route&&car!==bus);
+    let station;
+    for(let d=instant?0:22;d<85;d+=3){
+      const s=route.stop-d;
+      if(!union.some(car=>Math.abs(car.station-s)<10)){station=s;break;}
+    }
+    if(instant)station=route.stop;
+    if(station===undefined)return;
+    const pose=routePose(route,station);
+    Object.assign(bus,{station,x:pose.x,z:pose.z,yaw:pose.yaw,lastGrade:-Infinity,rearm:true,
+      prevX:pose.x,prevZ:pose.z,speed:instant?0:bus.cruise,hitUntil:-Infinity});
+  }
 
   function update(dt,viewer,pedestrians=[],onSound){
     dt=Math.min(.12,Math.max(0,dt||0));now+=dt;
+    covers(viewer);
     visibleTargets.length=0;
     for(const car of actors){
       const {route,halfLength}=car, fx=Math.sin(car.yaw),fz=Math.cos(car.yaw);
@@ -95,6 +168,8 @@ export function createCampusTraffic(T,scene,floor,canStand){
           car.station=route.stop;car.holding=true;car.rearm=false;car.speed=0;
           arrivedAt=now;visit++;
         }
+        // Speed the entire boarding scene up together when the player rides.
+        if(car.holding&&car.passenger)arrivedAt-=dt*3.5;
         if(car.holding && now-arrivedAt>=13.3)car.holding=false;
         if(car.holding)goal=0;
       }
@@ -135,5 +210,5 @@ export function createCampusTraffic(T,scene,floor,canStand){
     visibleTargets.push(...stop.targets);
   }
   update(0);
-  return {update,targets:()=>visibleTargets};
+  return {update,bus,callBus,targets:()=>visibleTargets};
 }

@@ -1,0 +1,150 @@
+/* Leave the campus itself in view. Keep navigation and the student card at the edges. */
+.app {height:100dvh;min-height:0;grid-template-rows:56px minmax(0,1fr) 34px}
+.topbar,.status-bar {padding-inline:clamp(12px,2.2vw,38px);gap:8px}
+.brand-title {font-size:17px}
+.brand-location {font-size:9px;margin-top:3px}
+.brand-icon {width:34px;height:34px}
+.tool-button {min-height:35px}
+.record-star {font-size:17px;color:var(--accent)}
+#record-button {font:700 13px var(--mono);background:#142f2d;color:#ffcb80}
+.app:has(.intro:not([hidden])) :is(.hud-rail,.scene-bottom,.keyboard-hints,.touch-hint) {display:none}
+.stage:has(.intro:not([hidden]))::after {
+ content:"";position:absolute;pointer-events:none;inset:0;
+ background:linear-gradient(0deg,#152f2bc2,transparent 18%);z-index:0
+}
+.intro {z-index:1}
+.intro::before {background:linear-gradient(90deg,#0e2d2df5,#122f2cc4 28%,#1731313a 57%,transparent 80%)}
+.intro-copy {margin:0;max-width:78%;padding-left:7vw}
+.intro-copy .eyebrow {color:#ffe4bd;display:flex;align-items:center;gap:14px;letter-spacing:.22em;font-size:11px}
+.checker {display:inline-block;width:48px;height:16px;background:repeating-conic-gradient(#ff9a33 0 25%,#ffebca 0 50%) 0 / 16px 16px;transform:skewX(-12deg)}
+.intro h1 {font-size:clamp(58px,min(8.9vw,15vh),144px);line-height:.88;letter-spacing:-.068em;margin:22px 0 25px;text-shadow:0 .045em #132f2d,0 4px 26px #0723206e}
+.intro h1 em {color:#ffa44b;letter-spacing:-.074em}
+.intro-copy #intro-description {max-width:355px;font-size:clamp(16px,1.36vw,21px);color:#fff5e1;line-height:1.45;text-shadow:0 1px 6px #0e211f}
+.intro-actions {gap:12px}
+.intro-actions .start-button {pointer-events:auto;font-size:16px;min-width:128px;padding:0 20px;font-weight:750}
+#explore-button {border-radius:7px;border:1px solid #f9deb69c;background:#1e3735dc;color:#ffebc9;min-height:48px}
+#explore-button:hover {background:#385652}
+.intro-copy #continue-detail {color:#ffdfab;margin:15px 0 0;font:600 12px var(--mono)}
+#skip-story {position:absolute;right:22px;bottom:18px;background:#193631ed;color:#ffe8bd;border:1px solid #ead9b482;border-radius:7px;min-height:42px;font-weight:650;padding:0 18px;z-index:7}
+#story-box[hidden] ~ #skip-story,.stage:has(#story-box:not([hidden])) :is(.scene-bottom,.touch-move,.toast,.hud-rail,#activity-overlays) {display:none}
+#resume-errand,#quarry-race {position:absolute;left:18px;top:16px;pointer-events:auto;border:1px solid #b0a582;border-radius:6px;padding:10px 14px;background:#203a37ef;color:#ffce8e;font-weight:700;text-align:left}
+#resume-errand:hover,#quarry-race:hover {color:#fff6df}
+#challenge-hud {padding:9px 12px}
+.challenge-readings {flex-wrap:wrap}
+#challenge-next {font-size:16px}
+#challenge-distance {white-space:nowrap}
+.hud-rail {right:18px;top:18px;gap:6px;width:200px}
+.landmark-card.guide-open {max-height:calc(100dvh - 340px);overflow:auto}
+.guide-tip {min-width:0;width:max-content;max-width:calc(100% - 635px);font:650 14px/1.35 var(--mono);border:2px solid #213833;padding:7px 12px;gap:7px;top:20px;box-shadow:0 0 0 2px #faaa57,0 4px 12px #14211e33}
+.guide-tip-mark {height:23px;width:23px}
+.guide-tip kbd {padding:0 4px;border-width:1px 1px 2px}
+#student-card {width:min(554px,calc(100vw - 22px));padding:clamp(14px,3vw,26px);background:#1b3735}
+#student-card .dialog-head {margin-bottom:19px}
+#student-card h2 {font-size:clamp(26px,6vw,38px)}
+.record-tabs {display:flex;gap:4px;background:#102a29;border-radius:9px;padding:4px;margin-bottom:14px}
+.record-tabs button,.share-row button {flex:1;border:0;border-radius:6px;min-height:40px;font-size:14px;font-weight:680;padding:5px;background:transparent;color:var(--ink)}
+.record-tabs [aria-pressed=true] {background:#425953;color:#fff3dc}
+#report {width:100%;height:auto;display:block;border-radius:5px}
+.share-row {display:flex;gap:7px;margin-top:15px}
+.share-row button {border:1px solid #658078}
+.share-row .primary {background:#ffa548;color:#19332f;border:0}
+#student-card button:hover {filter:brightness(1.12)}
+#student-card h3 {font:700 19px Georgia,serif;margin:16px 0 10px}
+#student-card p:not(.eyebrow) {color:#dfdfc9;font-size:14px;line-height:1.4}
+#locker .gear {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.gear button {border:1px solid #546961;border-radius:7px;display:flex;align-items:center;gap:10px;padding:12px 9px;background:#25423e;color:#f9ead3;text-align:left}
+.gear button[aria-pressed=true] {border-color:#ffb258;box-shadow:inset 0 0 0 1px #ffb258}
+.gear button:disabled {cursor:default;opacity:.73}
+.gear i {display:block;flex:none;width:28px;height:34px;border-radius:6px;border:1px solid #fff3}
+.gear b {font-size:14px}
+.gear small {display:block;color:#ffcf96;margin-top:3px;font-weight:500}
+#souvenirs ul {padding:0;list-style:none;display:grid;gap:8px;grid-template-columns:1fr 1fr}
+#souvenirs li {display:flex;align-items:center;gap:7px;color:#d3d5c9;font-size:13px}
+#souvenirs .earned {color:#ffb74e}
+#souvenirs li b {display:inline-grid;place-items:center;width:22px;height:22px;flex:none;color:inherit;font:900 16px Georgia;border-radius:50%;border:1px solid currentColor}
+#souvenirs .earned b {color:#243835;background:#ffc264;border-color:#ffc264}
+@media(max-width:980px){
+ .guide-tip {top:auto;bottom:140px;max-width:calc(100% - 26px)}
+ .brand-location,#sound-label,.top-actions kbd {display:none}
+ .top-actions {gap:5px}
+}
+@media(max-width:760px),(pointer:coarse){
+ #activity-overlays :is(#resume-errand,#quarry-race){position:static;padding:9px;min-height:42px}
+}
+@media(max-width:760px){
+ .brand-title {font-size:14px}
+ .topbar {padding:0 9px}
+ .tool-button {padding-inline:7px}
+ .hud-rail {width:138px;right:9px;top:9px}
+ .intro-copy {max-width:94%}
+ .intro h1 {font-size:clamp(46px,11.5vw,76px)}
+ .intro-copy #intro-description {font-size:16px;max-width:310px}
+}
+@media(max-width:620px){
+ .brand>span:last-child {display:none}
+ .app {grid-template-rows:48px minmax(0,1fr) 25px}
+ .top-actions {gap:4px}
+ .tool-button {min-height:36px;font-size:12px;padding-inline:6px}
+ .hud-rail {width:113px}
+ .intro-copy {padding:0 6vw;max-width:100%}
+ .intro h1 {font-size:clamp(44px,15.5vw,79px);margin:17px 0 21px}
+ .intro-copy #intro-description {font-size:15px;max-width:290px}
+ .intro-copy .eyebrow {font-size:10px;letter-spacing:.14em}
+ .intro-actions {gap:8px}
+ .intro-actions .start-button,#play-button {min-width:0;padding-inline:14px;min-height:46px;font-size:15px}
+ .intro {align-items:end;padding-bottom:12vh}
+ .intro::before {background:linear-gradient(0deg,#102c2ae8 0%,#122d2bd9 30%,#102c2b7a 61%,transparent 95%)}
+ .scene-bottom {display:flex;align-items:flex-end;left:8px;right:8px;bottom:8px;gap:5px}
+ .location-label {position:absolute;bottom:48px;right:1px;padding:4px 7px;max-width:calc(100% - 98px);font-size:11px}
+ .view-controls {width:100%}
+ .view-controls button {flex:1}
+ #elevation-label,.touch-hint,.story-hint kbd {display:none}
+ .story-hint {font-size:0}
+ .story-hint::after {content:'Tap to continue';font-size:12px}
+ #challenge-hud {padding:7px 8px}
+ #challenge-next {font-size:14px}
+ #challenge-turn {font-size:12px}
+ .guide-tip {bottom:165px;font-size:12px}
+ .inspect-button {max-width:calc(100% - 110px);bottom:86px}
+ .landmark-card.guide-open {max-height:calc(100dvh - 280px)}
+ #skip-story {right:13px}
+ .record-tabs button,.share-row button {font-size:12px}
+ .gear button {gap:6px;padding:8px}
+ .gear b {font-size:12px}
+ .gear i {width:19px}
+}
+@media(max-width:390px){
+ #help-button {font-size:0;gap:0}
+ #record-button {font-size:11px;gap:4px}
+ .tool-button {font-size:11px}
+}
+@media(max-width:350px){
+ .brand {display:none}
+ .top-actions {flex:1;justify-content:space-between}
+}
+@media(max-height:520px) {
+ .app {grid-template-rows:40px minmax(0,1fr) 21px}
+ .intro {align-items:center;padding:0}
+ .intro-copy {max-width:100%}
+ .intro h1 {font-size:clamp(34px,12vh,57px);margin:7px 0 10px}
+ .intro-copy #intro-description {font-size:14px;max-width:395px;margin-bottom:10px}
+ .intro-copy #continue-detail {margin:5px 0 0}
+ .intro-actions .start-button,#play-button {font-size:14px;min-height:36px}
+ .guide-tip {top:auto;bottom:72px;max-width:48%;font-size:11px}
+ .story-box {bottom:60px;min-height:86px;padding:16px 20px}
+ .story-text {font-size:14px}
+ #skip-story {bottom:8px;min-height:36px}
+ .hud-rail {width:110px;top:6px;right:9px}
+ .location-label {max-width:38%}
+ .landmark-card.guide-open {max-height:calc(100dvh - 183px)}
+}
+
+#postcard-print {display:block;width:100%;max-height:54dvh;object-fit:contain}
+@media(max-width:480px) {
+  .record-tabs button {font-size:12px;padding:3px 2px}
+  .record-tabs {gap:2px}
+  .share-row button {font-size:12px}
+}
+@media(max-height:500px) {
+  .stage .toast {bottom:16px;max-width:42%;font-size:11px}
+}

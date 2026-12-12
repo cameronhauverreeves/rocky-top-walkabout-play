@@ -1,6 +1,6 @@
 // World x is east and z is south. Trees, buildings and sky share the same
 // southwesterly October sunlight across the campus and Quarry Trail.
-export const campusSun = [-171, 129, 88];
+export const campusSun = [-180, 106, 93];
 export const campusHorizon = '#c4c7b3';
 
 // An original panoramic ink plate. Like a painted cyclorama, its clouds stay

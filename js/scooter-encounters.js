@@ -54,7 +54,7 @@ export function glance(from,target,dx,dz,t,riderSpeed){
   return {dx:fx/f,dz:fz/f,side,share:offset/reach};
 }
 
-export function createScooterEncounters() {
+export function createScooterEncounters(onNearMiss) {
   const ignored=new Map();
   let dodged=new WeakSet();
   let cooldown=0;
@@ -67,7 +67,7 @@ export function createScooterEncounters() {
     }
     if(cooldown||dt<=0)return;
     const riderSpeed=Math.hypot(to.x-from.x,to.z-from.z)/dt;
-    let victim,first=Infinity,dodge;
+    let victim,first=Infinity,dodge,near;
     for(const group of groups)for(const target of group??[]){
       const bx=to.x-target.x,bz=to.z-target.z;
       const ax=from.x-(target.prevX??target.x),az=from.z-(target.prevZ??target.z);
@@ -81,7 +81,13 @@ export function createScooterEncounters() {
       if(y>target.y+(target.kind==='bus'?2.8:reach)||y+1.45<target.y)continue;
       if(t<first){first=t;victim=target;}
       else if(!victim&&target.kind==='person'&&relativeSpeed>2.5&&ax*(bx-ax)+az*(bz-az)<0&&intersection(ax,az,bx,bz,target,.98)<Infinity)dodge=target;
+      // Count the closest pass only after actually clearing the target.
+      // Approaching a bumper and heading straight into it isn't a near miss.
+      if(onNearMiss && riderSpeed>4 && relativeSpeed>3 && !victim &&
+          ax*(bx-ax)+az*(bz-az)<0 && bx*(bx-ax)+bz*(bz-az)>=0 &&
+          intersection(ax,az,bx,bz,target,1.05)<Infinity)near=target;
     }
+    if(near&&!victim)onNearMiss(near);
     const target=victim??dodge;
     if(!target)return;
     const side=(target.x-to.x)*Math.cos(heading)-(target.z-to.z)*Math.sin(heading)>=0?1:-1;

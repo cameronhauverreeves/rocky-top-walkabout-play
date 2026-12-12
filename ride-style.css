@@ -1,0 +1,46 @@
+/* Trick strip in the middle distance, clear of the objective and the rider. */
+.style-score {
+  position:absolute; z-index:2; top:29%; left:50%; translate:-50% -50%; max-width:75%;
+  display:flex; align-items:stretch; pointer-events:none; overflow:hidden;
+  color:#fff3d7; background:#173934ef; border-radius:5px;
+  box-shadow:0 4px 0 #16322d55,0 8px 20px #17302a33;
+}
+.style-score b {
+  flex:none; display:grid; place-items:center; padding:0 10px 3px;
+  background:var(--accent); color:#173934; font:bold italic 28px/1 Georgia,serif;
+}
+.style-score span { padding:7px 13px 10px; display:grid; gap:3px; min-width:0; }
+.style-score em { font:bold italic 18px/1.1 Georgia,serif; letter-spacing:-.02em; }
+.style-score small { color:#ffd18b; font:700 11px/1.2 var(--mono); white-space:nowrap; }
+.style-score i {
+  position:absolute; bottom:0; left:0; right:0; height:3px;
+  background:#ffe5af; transform-origin:left;
+}
+.trick-pad {
+  position:absolute; bottom:74px; right:max(14px,env(safe-area-inset-right)); display:flex; gap:6px;
+}
+.trick-pad button {
+  display:flex; align-items:center; justify-content:center; gap:5px; padding:7px 10px;
+  min-height:34px; border-radius:6px; color:var(--ink); background:#173934e6;
+  border:1px solid #f5e0bd66; touch-action:none; font:700 13px/1 system-ui,sans-serif;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+}
+.trick-pad button.held { color:#173934; background:var(--accent); }
+.trick-pad kbd { color:inherit; background:transparent; }
+@media (pointer:coarse),(max-width:760px) {
+  .style-score { top:34%; }
+  .trick-pad { bottom:92px; }
+  .trick-pad button { min-width:55px; min-height:48px; border-radius:13px; }
+  .stage:has(#inspect-button:not([hidden])) .trick-pad { bottom:146px; }
+}
+@media (pointer:coarse) {
+  .trick-pad kbd { display:none; }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .style-score { top:28%; }
+  .style-score b { font-size:20px; }
+  .style-score span { padding:4px 8px 7px; }
+  .style-score em { font-size:14px; }
+  .trick-pad { bottom:57px; }
+  .stage:has(#inspect-button:not([hidden])) .trick-pad { bottom:105px; }
+}

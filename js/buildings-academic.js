@@ -176,6 +176,7 @@ function humanities(ctx) {
   for(const level of [4.74,8.66])ctx.box(x,base+level,z,l+2.25,.27,4.86,ang,concrete);
   for(let i=0;i<=5;i++)ctx.box(a[0]+dx*i/5,base+6.68,a[1]+dz*i/5,.115,3.8,4.73,ang,metal);
 }
+export const towerRoof={};
 function mcclung(ctx) {
   const {base,top,profile:p}=ctx;
   for(const i of [0,5,10,15]){
@@ -189,6 +190,7 @@ function mcclung(ctx) {
     f.band(l-.76,r+.76,top-.44,top+.20,.68,p.trim);
   }
   const {x,z,ux,uz}=ctx.frame;
+  Object.assign(towerRoof,{x,y:top+2,z});
   ctx.box(x,top+.91,z,11.54,1.80,12.1,-Math.atan2(uz,ux),'#a9987e');
   ctx.box(x,top+1.86,z,12.2,.28,12.7,-Math.atan2(uz,ux),'#c0b29b');
 }

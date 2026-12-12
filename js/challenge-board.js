@@ -1,6 +1,9 @@
 import { challenges, flightChallengeGoal } from './campus-challenges.js';
 import { makePath, along } from './campus-surfaces.js';
 import { createChallengeNavigation, nearestStation, routeFromStation } from './challenge-navigation.js';
+import { heistSuggestion, medalTimes } from './campus-sidequests.js';
+import { challengeBadge, installCardStyles } from './challenge-cards.js';
+import { createChallengeScene } from './challenge-scenes.js';
 
 const photos = {
   'game-ball': './assets/challenge-game-ball.webp',
@@ -27,8 +30,15 @@ const deliveryReplies = {
 };
 const postcardNames = {seal:'University Seal', pedbridge:'Pedestrian Bridge', ayres:'Ayres Hall'};
 const printKey = 'rocky-top-walkabout:postcard:';
+const distanceText = metres => metres > 1000 ? (metres / 1000).toFixed(2)+' km' : Math.round(metres)+' m';
+const groupFor = challenge => challenge.steps.some(step => step.marker === 'handoff') ? 'Campus errands' : 'Race & explore';
 
-export function createChallengeBoard(game, { select, restart, leave, canStand }, storage) {
+export function createChallengeBoard(game, options, storage) {
+  const { select, restart, leave, canStand, player, rides, riders } = options;
+  let effects;
+  function animate() {
+    if (effects && effects.id===game.active?.id) effects.update(game.active);
+  }
   const get = id => document.getElementById(id);
   const dialog = get('challenge-dialog');
   const hud = get('challenge-hud');
@@ -92,7 +102,8 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     button.className = 'challenge-card';
     const art = document.createElement('img');
     art.alt = '';
-    art.src = photos[challenge.id];
+    art.src = photos[challenge.id] ?? challengeBadge(challenge.id);
+    if (challenge.sidequest) art.className = 'arcade-badge';
     art.width = 132;
     art.height = 120;
     const copy = document.createElement('span');
@@ -104,21 +115,16 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     description.textContent = challenge.description;
     const action = document.createElement('span');
     action.className = 'challenge-card-action';
-    const length = challenge.steps.reduce((total, step) => total + makePath({points:step.route}).length, 0);
     const timing = document.createElement('span');
     timing.className = 'challenge-trip';
-    if (challenge.timed) {
-      const course = length - makePath({points:challenge.steps[0].route}).length;
-      timing.textContent = Math.round(course / 10) * 10 + ' m timed course · Reach the start at Andy Holt';
-    } else {
-      const afterFirst = length - makePath({points:challenge.steps[0].route}).length;
-      timing.textContent = Math.round(afterFirst / 10) * 10 + ' m from ' +
-        (challenge.steps[0].interaction ? 'pickup to delivery' : 'first to last postcard');
-    }
-    copy.append(title, description, timing, action);
+    const medals = document.createElement('span');
+    medals.className = 'challenge-medals';
+    const [gold,silver] = medalTimes[challenge.id];
+    medals.textContent = 'Gold ' + clock(gold) + ' · Silver ' + clock(silver);
+    copy.append(title, description, timing, medals, action);
     button.append(art, copy);
     button.addEventListener('click', () => select(challenge));
-    const group = challenge.steps.some(step => step.marker === 'handoff') ? 'Campus errands' : 'Race & explore';
+    const group = groupFor(challenge);
     if (!groups.has(group)) {
       const section = document.createElement('section');
       const heading = document.createElement('h3');
@@ -128,25 +134,71 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
       groups.set(group, section);
     }
     groups.get(group).append(button);
-    return {button, action};
+    return {button, action, timing};
+  }
+
+  let filters, filter='All';
+  function filterCards(value) {
+    filter=value;
+    for (const [name,group] of groups) group.hidden=filter!=='All' && name!==filter;
+    for (const tab of filters.children) tab.setAttribute('aria-pressed',String(tab.value===filter));
+  }
+  function buildFilters() {
+    installCardStyles();
+    filters=document.createElement('div');
+    filters.className='challenge-filters';
+    for (const [name,label] of [['All','All'],['Campus errands','Story'],['Race & explore','Arcade']]) {
+      const tab=document.createElement('button');
+      tab.type='button';
+      tab.value=name;
+      tab.textContent=label+' · '+challenges.filter(c=>name==='All'||groupFor(c)===name).length;
+      tab.addEventListener('click',()=>filterCards(name));
+      filters.append(tab);
+    }
+    get('challenge-list').before(filters);
+  }
+  function tripText(c,index) {
+    const target=c.steps[index], origin=player?.();
+    if (target.heist) return 'Start anywhere · 5 different scooters';
+    let remaining=origin && Math.hypot(target.x-origin.x,target.z-origin.z);
+    let label=index ? 'next stop' : target.interaction ? 'pickup' : 'start';
+    if (target.chase) return 'Moving target · Chase on Cumberland Avenue';
+    let prefix=origin ? distanceText(remaining)+' from '+label+' · ' : '';
+    if (origin && target.roads) {
+      const roads=makePath({points:target.roads});
+      const nearest=nearestStation(roads,origin.x,origin.z);
+      if (nearest?.dist<70) {
+        const points=[[origin.x,origin.z],...routeFromStation(roads,nearest.at),...target.route];
+        prefix=distanceText(makePath({points}).length)+' to '+label+' by road · ';
+      }
+    }
+    if (index) return prefix+'Step '+(index+1)+' of '+c.steps.length;
+    const length=c.steps.slice(1).reduce((total,step)=>total+makePath({points:step.route}).length,0);
+    if (c.id==='late-for-class') return 'Start at Quarry Trail · About 4.1 km to class';
+    return prefix+distanceText(length)+(target.interaction?' delivery':target.inspect?' photo walk':' course');
   }
 
   function prepare(result) {
+    if (!filters) buildFilters();
     prepareAlbum(result);
     let completed = 0;
     for (const challenge of challenges) {
       if (!cards.has(challenge.id)) cards.set(challenge.id, createCard(challenge));
-      const { button, action } = cards.get(challenge.id);
+      const { button, action, timing } = cards.get(challenge.id);
       const record = game.record(challenge.id);
       const current = game.active?.id === challenge.id;
+      timing.textContent=tripText(challenge,current?game.active.step:game.checkpoint(challenge.id));
       if (record.finishes) completed++;
       const verb = current || game.checkpoint(challenge.id) ? 'Continue' : record.finishes ? 'Replay' : 'Start';
       action.textContent = verb + ' →';
+      action.dataset.medal=record.medal??'';
       action.dataset.record = record.finishes
-        ? (challenge.timed ? 'Best ' + clock(record.bestSeconds) : '✓ Completed') : '';
-      button.setAttribute('aria-label', [verb + ' ' + challenge.title, challenge.description.replace(/[.!]$/, ''), action.dataset.record].filter(Boolean).join('. '));
+        ? '✓ '+record.medal+(record.bestSeconds ? ' · '+clock(record.bestSeconds) : '') : '';
+      button.setAttribute('aria-label', [verb + ' ' + challenge.title, challenge.description.replace(/[.!]$/, ''),timing.textContent,action.dataset.record].filter(Boolean).join('. '));
       button.classList.toggle('is-current', current);
     }
+    filterCards(result && find(result.id) ? groupFor(find(result.id)) : filter);
+    dialog.scrollTop=0;
     get('flight-reward').textContent = game.flightUnlocked
       ? 'Flight unlocked · Use Fly to take off.'
       : 'Unlock flight · ' + game.completedCount + ' of ' + flightChallengeGoal + ' different challenges completed';
@@ -155,8 +207,8 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     resultBox.hidden = !result;
     if (result) {
       const c = find(result.id);
-      resultBox.textContent = '✓ ' + c.title + ' complete' +
-        (c.timed ? ' · ' + clock(result.elapsed) + (result.personalBest ? ' · Personal best!' : '') : '!') + (result.earnedFlight ? ' · Flight unlocked!' : '');
+      resultBox.textContent = '✓ ' + c.title + ' · ' + result.medal + ' medal' +
+        (result.elapsed ? ' · ' + clock(result.elapsed) + (result.personalBest ? ' · Personal best!' : '') : '!') + (result.earnedFlight ? ' · Flight unlocked!' : '');
     }
   }
 
@@ -166,12 +218,29 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     const target = game.target;
     hud.hidden = !pose || !target;
     if (hud.hidden) {
+      effects?.dispose();
+      effects = null;
       currentTarget = route = lastSearch = null; paintFrom = 0;
       return;
     }
     const challenge = find(game.active.id);
-    const startLine = challenge.timed && game.active.step === 0;
+    if (effects && effects.id!==challenge.id) { effects.dispose(); effects=null; }
+    if (!effects && options.three && ['storm-field','game-day-chaos','seal-curse'].includes(challenge.id)) {
+      effects=createChallengeScene(challenge.id,options);
+      animate();
+    }
+    const sprint = challenge.id === 'smokeys-sprint';
+    const startLine = sprint && game.active.step === 0;
     const origin = [pose.x,pose.z];
+    if (target.heist) {
+      if (mode!=='scooter') game.active.held=null;
+      const moving=riders?.()??[];
+      game.active.occupied=new Set(moving.map(r=>r.id));
+      const suggestion=heistSuggestion(game.active,pose,[...(rides?.()??[]),...moving]);
+      target.x=suggestion?.x??pose.x;
+      target.z=suggestion?.z??pose.z;
+      target.label=suggestion?.occupied?'Steal a student’s scooter':game.active.step?'Swap to a fresh scooter':'Grab your first scooter';
+    }
     get('challenge-hud-title').textContent = challenge.title;
     get('challenge-hud-count').textContent = (game.active.step + 1) + '/' + challenge.steps.length;
     get('challenge-next').textContent = target.label;
@@ -192,10 +261,10 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     const local = nearestStation(authored,...origin);
     // A detour or switching challenges can put a player anywhere in town. Find
     // a fresh approach on selection and when they stray from the current path.
-    if (!lastSearch || ((!closest || closest.dist > 14) &&
-        Math.hypot(origin[0]-lastSearch[0],origin[1]-lastSearch[1]) > 8)) {
+    if (!target.heist && (!lastSearch || ((!closest || closest.dist > 14) &&
+        Math.hypot(origin[0]-lastSearch[0],origin[1]-lastSearch[1]) > 8))) {
       lastSearch=origin;
-      const onCourse = challenge.timed && !startLine;
+      const onCourse = sprint && !startLine;
       let points;
       paintFrom = 0;
       const onRoads = roads && nearestStation(roads,...origin);
@@ -205,8 +274,8 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
         // A suggested ride by road, past the boost strips, then the usual way in.
         const ride = routeFromStation(roads,onRoads.at);
         points = [origin,...ride,...target.route];
-        // Arrows are road paint: none on the way from the kerb out to the road.
-        paintFrom = Math.hypot(ride[0][0]-origin[0],ride[0][1]-origin[1]);
+        // Include the first leg from Publix to the road during the tutorial.
+        if (challenge.id!=='game-ball') paintFrom = Math.hypot(ride[0][0]-origin[0],ride[0][1]-origin[1]);
       } else {
         points = approach(origin,target,startLine);
       }
@@ -224,10 +293,17 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     } else if (!route && direct > target.radius + 2) {
       text = 'Head toward the marker. A mapped route will appear near a connected path.';
     }
-    const landing = mode === 'fly' && direct < 18 && !challenge.timed;
+    const needFoot = challenge.foot && mode!=='walk';
+    if (needFoot) text='Get off and sprint through Gate 21 on foot.';
+    if (target.heist) text=mode==='scooter' || mode==='bike'
+      ? 'Hop off near the marker to swap rides.'
+      : 'Any new scooter counts. Steal one for a 6s bonus.';
+    if (game.active.step && challenge.id==='floor-lava') text='Stay off the grass. Jump over any gaps.';
+    if (game.active.step && challenge.id==='seal-curse') text='The exams are '+Math.ceil(game.active.curse?.gap??27)+' m behind you. Keep moving!';
+    const landing = mode === 'fly' && direct < 18;
     if (landing) text = 'Land to reach the marker on the ground.';
     const turn = get('challenge-turn');
-    turn.hidden = !text || (!startLine && !landing && direct < target.radius + 1);
+    turn.hidden = !text || (!target.heist && !needFoot && !startLine && !landing && direct < target.radius + 1);
     if (!turn.hidden) turn.textContent = text;
     let aim = target, remaining = direct;
     // Close to a moving target, point straight at him rather than along a path.
@@ -246,8 +322,10 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     get('challenge-bearing').style.transform = 'rotate(' + angle + 'rad)';
     get('challenge-distance').textContent = Math.round(remaining) + ' m';
     const timer = get('challenge-clock');
-    timer.hidden = !challenge.timed;
-    if (challenge.timed) timer.textContent = clock(game.active.elapsed);
+    timer.hidden = !challenge.timed && !game.active.step && !game.active.elapsed;
+    const left = challenge.limit && Math.max(0,challenge.limit+(game.active.bonus??0)-game.active.elapsed);
+    timer.classList.toggle('is-urgent',!!challenge.limit && left<15);
+    if (!timer.hidden) timer.textContent = game.active.assisted ? 'Bronze' : clock(left??game.active.elapsed);
     if (challenge.cools && game.active.step > 0) {
       // Count down the coffee's heat; once it is gone, say so plainly.
       const left = challenge.cools - game.active.elapsed;
@@ -281,5 +359,6 @@ export function createChallengeBoard(game, { select, restart, leave, canStand },
     if (nextErrand) select(nextErrand);
     else get('challenges-button').click();
   });
-  return { dialog, prepare, track, capture, receipt, dismissReceipt, get route() { return route?.points; }, get paintFrom() { return paintFrom; } };
+  return { dialog, prepare, track, animate, capture, receipt, dismissReceipt,
+    get route() { return route?.points; }, get paintFrom() { return paintFrom; } };
 }

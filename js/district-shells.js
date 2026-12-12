@@ -125,12 +125,25 @@ function drawDoor(ctx,f,s,low,width,hi) {
     f.panel(left,right,hi-.10,hi,depth+.025,'structure',trim);
     return;
   }
+  // Deep bronze jambs and a warm transom read even in the shade.
   f.panel(left,right,low,hi,depth,'walls-campusWindow','#465b60');
+  if(hi-low>2.1){
+    f.panel(left+.08,right-.08,hi-.46,hi-.12,depth+.016,'structure','#d7b582');
+    for(const side of [-1,1]){
+      const u=s+side*width*.25;
+      f.panel(u-.018,u+.018,hi-.46,hi-.12,depth+.023,'structure','#645245');
+    }
+    f.band(left-.085,right+.085,hi-.08,hi+.085,.16,trim,.01);
+  }
+  f.panel(left+.04,right-.04,low+.035,low+.21,depth+.035,'structure','#765339');
   f.panel(left,left+.09,low,hi,depth+.04,'structure','#616765');f.panel(right-.09,right,low,hi,depth+.04,'structure','#616765');
   f.panel(left,right,hi-.12,hi,depth+.035,'structure',trim);
   if(width>1.35)f.panel(s-.04,s+.04,low,hi-.06,depth+.04,'structure','#555d5e');
   f.panel(left,right,hi-.51,hi-.46,depth+.05,'structure','#77807d');
-  f.band(s+.11,s+.145,low+.79,low+1.27,depth+.115,'#c8c6b8',depth+.04);
+  for(const side of width>1.35?[-1,1]:[1]){
+    const pull=s+side*(width>1.35?.13:width*.34);
+    f.band(pull-.023,pull+.023,low+.79,low+1.27,depth+.115,'#d5b884',depth+.04);
+  }
   batch.quad('structure',f.point(left,low+.04,.12),f.point(right,low+.04,.12),f.point(right,low+.04,depth),f.point(left,low+.04,depth),'#c6c0b1');
 }
 function opening(ctx,f,lo,hi,bottom,top,style) {

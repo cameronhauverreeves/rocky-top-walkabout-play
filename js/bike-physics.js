@@ -38,6 +38,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
 
   function stop() {
     backHeld = backing = false;
+    motion.tricks?.clear();
     motion.boostTime = 0;
     boostedRunout = false;
     motion.bank = 0;
@@ -99,7 +100,8 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     // The painted strip pushes through the tires. The last half second eases
     // out and braking cuts the assist immediately, even in a corner.
     const assist=charged ? 12.4*Math.min(1,motion.boostTime/.45)*clamp((boostCap-v)/2.25,0,1) : 0;
-    const a = (drive+pushing+assist+hillAssist)*(1-brake) - gravity*sinSlope - direction*(drag+braking);
+    const scrub=(motion.tricks?.scrub||0)*(1.35+speed*.092);
+    const a = (drive+pushing+assist+hillAssist)*(1-brake) - gravity*sinSlope - direction*(drag+braking+scrub);
     const next = v + a*h;
     // Crossing zero ends the roll. Starting in the other direction takes its own input.
     if (direction*next <= 0) return 0;
@@ -213,29 +215,40 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     // Keep axle collision sweeps short even on slower devices or fast descents.
     const steps = Math.max(1,Math.ceil(dt * Math.max(60,(Math.abs(motion.speed)+1)/.20)));
     const h = dt / steps;
+    const tricks=motion.tricks;
     for (let i=0; i<steps; i++) {
       if (motion.boostTime>0) motion.boostTime=Math.max(0,motion.boostTime-h);
       if (!motion.boostTime && motion.speed<=(electric?scooterMaxSpeed:19)) boostedRunout=false;
+      if(player.fallSpeed==null){
+        readGround(player);
+        tricks?.beforeRoll(player,motion,campus,h,turn,brake);
+        if(motion.boostTime>0)boostedRunout=true;
+      }
       if (player.fallSpeed != null) {
+        tricks?.inAir(player,motion,h);
         // No tyre grip in midair. Carry the take-off velocity until a wheel
         // lands or the rider actually hits the side of an obstacle.
+        // Lift first on the way up so a positive grade can't snap a jump
+        // straight back to the pavement before it has left the ground.
+        const rising=player.fallSpeed<0;
+        if(rising)advanceDrop(player,campus,h);
         const stride = motion.speed*h;
         const retained = stride === 0 ? 0 : advance(player,stride,0);
         traveled += stride*retained;
         motion.speed *= retained;
         motion.bank *= Math.exp(-3*h);
-        advanceDrop(player,campus,h);
+        if(!rising)advanceDrop(player,campus,h);
+        tricks?.landed(player,motion,campus);
         sampledX = undefined;
         continue;
       }
-      readGround(player);
       if (motion.surface==='steps') motion.boostTime=0;
       const v = nextSpeed(motion.speed,h,pedal,brake,sprint);
       const speed = Math.abs(v);
       // Big handlebar angles for walking-speed U-turns; progressively wider arcs at speed.
       // Keep a boosted rider able to hold the course at the extra top speed.
       const boostGrip = boostedRunout ? 1 + .35*clamp((speed-14)/8,0,1) : 1;
-      const grip = surface.cornering*turningGrip*boostGrip*(1-.28*brake);
+      const grip = surface.cornering*turningGrip*boostGrip*(1-.28*brake)*(1+1.42*(tricks?.scrub||0));
       const steerLimit = Math.atan(wheelbase*grip / (speed*speed + wheelbase*grip/Math.tan(maxSteer)));
       const target = -turn*steerLimit;
       motion.steering += (target-motion.steering) * (1-Math.exp(-steeringResponse*h));
@@ -246,6 +259,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       }
       const curvature = clamp(Math.tan(motion.steering)/wheelbase, -grip/Math.max(.1,v*v), grip/Math.max(.1,v*v));
       const stride = (motion.speed+v)*.5*h;
+      const originX=player.x,originZ=player.z;
       const retained = stride === 0 ? 0 : advance(player,stride*cosSlope,curvature);
       motion.speed = retained ? v*retained : 0;
       if (!retained) motion.boostTime=0;
@@ -253,11 +267,13 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
         traveled += stride*retained;
         if (!electric && v > 0 && pedal > 0 && brake === 0) phaseChange += Math.min(12, v/(.38+.065*v))*h;
       }
-      const targetBank = retained ? Math.atan2(motion.speed*motion.speed*curvature,gravity) : 0;
+      const targetBank = retained ? clamp(Math.atan2(motion.speed*motion.speed*curvature,gravity),-.94,.94) : 0;
       motion.bank += (targetBank-motion.bank) * (1-Math.exp(-7*h));
+      tricks?.afterRoll(player,motion,campus,originX,originZ,h);
       if (player.fallSpeed != null) {
         motion.speed *= cosSlope;
         advanceDrop(player,campus,h);
+        tricks?.landed(player,motion,campus);
         sampledX = undefined;
       }
     }

@@ -6,7 +6,7 @@ export const storyOrder = ['game-ball', 'lost-notebook', 'birdie-duty', 'hot-cof
 
 // A new player begins outside the Publix at University Commons and has to
 // make their own way to Robinson Hall for the first errand.
-export const storyStart = { x: -812.3, z: 418.4, lookX: -834.2, lookZ: 428.2, pitch: .3 };
+export const storyStart = { x: -812.3, z: 418.4, lookX: -761.38, lookZ: 393.22, pitch: .04 };
 // Where the RA stands for the opening: a few steps ahead and to Davy's left,
 // turned to face him, so the camera sees who is talking.
 export function storyHostSpot({x, z, lookX, lookZ} = storyStart) {
@@ -20,31 +20,9 @@ const phone = name => [null, 'Bzzzt… bzzzt… Davy’s phone is ringing! It’
 
 // Played once, when a new player presses Play outside Publix.
 export const storyOpening = [
-  ['RESIDENT ASSISTANT', 'Davy! Over here, by the carts! You’re the one in the coonskin cap, right? Can’t miss you.'],
-  ['RESIDENT ASSISTANT', 'I’m the RA at ROBINSON HALL. I’m just on a snack run, but we have a situation.'],
-  ['RESIDENT ASSISTANT', 'Saturday’s GAME BALL got delivered to Robinson by mistake. It’s sitting on our front desk.'],
-  ['RESIDENT ASSISTANT', 'Neyland’s EQUIPMENT MANAGER is pacing a trench into the sideline. Get over to Robinson, grab the ball and run it to the stadium!'],
-  ['RESIDENT ASSISTANT', 'And watch out for the scooter kids. They do NOT brake.'],
+  ['ROBINSON HALL  ·  RA', 'I leave for one snack run and they deliver the game ball to our front desk.'],
+  ['ROBINSON HALL  ·  RA', 'Grab it at Robinson and get it to Neyland, Davy. I’ll guard the chips.'],
 ];
-
-// The RA then walks a newcomer through the controls, in plain words.
-export function controlsLesson(touch = false) {
-  const say = text => ['RESIDENT ASSISTANT', text];
-  return touch ? [
-    say('Now, you look like you haven’t been on campus since 1836, so here’s the quick version.'),
-    say('Push the STICK in the corner to walk. Push it further to run.'),
-    say('Those two SCOOTERS by the carts are free. Walk up to one and tap the RIDE button that pops up.'),
-    say('When you get to Robinson, tap GET OFF and walk in. Scooters stay outside buildings.'),
-    say('Then follow the ORANGE ARROWS on the ground, and head for the big glowing BEACON. That’s Robinson. Go!'),
-  ] : [
-    say('Now, you look like you haven’t been on campus since 1836, so here’s the quick version.'),
-    say('ARROW KEYS or W A S D to walk, whichever your fingers like. UP or W goes forward, LEFT and RIGHT or A and D turn.'),
-    say('Hold SHIFT for extra speed. That’s running, Davy. Not just walking with conviction.'),
-    say('Those two SCOOTERS by the carts are free. Walk right up to one and press E to hop on.'),
-    say('When you get to Robinson, press E again to hop off and walk in. Scooters stay outside buildings.'),
-    say('Then follow the ORANGE ARROWS on the ground, and head for the big glowing BEACON. That’s Robinson. Go!'),
-  ];
-}
 
 // What each person says when Davy finishes their errand.
 const thanks = {

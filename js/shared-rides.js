@@ -67,10 +67,10 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     }
     return true;
   }
-  function nearest(player,kind,radius=pickupRadius) {
+  function nearest(player,kind,radius=pickupRadius,exclude) {
     let nearest=null, min=radius;
     for(const ride of available) {
-      if(kind && ride.kind!==kind)continue;
+      if((kind && ride.kind!==kind)||exclude?.includes(ride.id))continue;
       const distance=Math.hypot(player.x-ride.x,player.z-ride.z);
       if(distance<=min && (radius===Infinity || reachable(player,ride,distance))) {nearest=ride;min=distance;}
     }
@@ -82,6 +82,11 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     moved.set(id,{district,x:ride.x,z:ride.z,y:ride.y,yaw:ride.yaw});
     redraw();persist();
     return ride;
+  }
+  function restore(id,pose){
+    const site=siteById.get(id);
+    if(heldId || !site || site.kind!==pose.mode || !Number.isFinite(pose.floorY))return;
+    hold({...site,x:pose.x,z:pose.z,y:pose.floorY,yaw:pose.heading});
   }
   function mount(id,player) {
     const ride=available.find(item=>item.id===id);
@@ -134,6 +139,6 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     moved.set(heldId,spot);return releaseHeld();
   }
   redraw();
-  return {nearest,mount,park,isClaimed,canClaimOccupied,claimOccupied,remember,releaseHeld,setFocus,
+  return {nearest,mount,restore,park,isClaimed,canClaimOccupied,claimOccupied,remember,releaseHeld,setFocus,
     parked:()=>available,get held(){return record(heldId);}};
 }

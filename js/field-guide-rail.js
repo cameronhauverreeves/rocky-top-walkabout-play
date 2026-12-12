@@ -1,4 +1,4 @@
-// On wide screens, give the view back to the traveler after they set off.
+// Keep landmarks tucked away until requested, including on wide screens.
 // A deliberate tap overrides the automatic choice for the current stretch.
 export function createFieldGuideRail(card, openButton, closeButton) {
   const compact = matchMedia('(max-width: 560px), (pointer: coarse) and (orientation: landscape) and (max-height: 540px)');
@@ -6,7 +6,7 @@ export function createFieldGuideRail(card, openButton, closeButton) {
   let movingSince = null, lastMovement = -Infinity;
 
   function display() {
-    const expanded = override ?? (!compact.matches && !traveling);
+    const expanded = override ?? false;
     const focus = document.activeElement;
     card.hidden = !expanded;
     card.classList.toggle('guide-open', active && expanded);

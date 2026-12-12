@@ -18,8 +18,8 @@ export const sharedRideSites = [
   site('reese','Reese Hall','bike',-445.08,108.95,3.67),
   site('robinson','Robinson courtyard','scooter',-489.91,251.56,-1.61),
   // Two scooters by the Publix where a new story begins.
-  site('publix','Publix at University Commons','scooter',-813.6,421.5,-1.15),
-  site('publix-2','Publix at University Commons','scooter',-814.6,422.4,-1.15),
+  site('publix','Publix at University Commons','scooter',-809.65,418.28,-1.112),
+  site('publix-2','Publix at University Commons','scooter',-809.25,419.35,-1.112),
   // A pair on The Strip, for anyone who arrives on foot to chase the prankster.
   site('strip','The Strip by Walgreens','scooter',-363.49,-225.87,-1.11),
   site('strip-2','The Strip by Walgreens','scooter',-367.06,-224.08,-1.11),

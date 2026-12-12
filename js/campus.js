@@ -18,6 +18,7 @@ import {quadCover,addQuadGrounds,quadWorksBlocked} from './quad-grounds.js';
 import {addLotMarkings} from './lot-markings.js';
 import {campusParkingSpaces} from './campus-parking-spaces.js';
 import {addParkedCars} from './parked-cars.js';
+import {clearCommons} from './commons-crossing.js';
 import {addRailwayGround} from './railway-ground.js';
 import {addHillGrounds, hillReplacesPath} from './hill-grounds.js';
 import { addDistrictFields } from './district-fields.js';
@@ -133,6 +134,17 @@ function geometryBatch(THREE,scene) {
       if(g.uv)g.uv=grow(g.uv,g.capacity*2);
     }
     if(g.used+size>g.indices.length)g.indices=grow(g.indices,g.indices.length*2);
+    // Adjacent panes pick up the same light within a room. Use world
+    // coordinates so warmed windows stay put as geometry tiles change.
+    if(key==='walls-campusWindow'&&n===4){
+      const p=points[0],q=points[2];
+      const room=Math.imul(Math.floor((p[0]+q[0])/8),10717)^
+        Math.imul(Math.floor((p[2]+q[2])/8),8831)^Math.imul(Math.floor((p[1]+q[1])/6.7),19813);
+      const light=(Math.imul(room^(room>>>11),0x45d9f3b)>>>24);
+      if(light<17)color=light<6?'#deae70':'#b0946e';
+      else if(light<47)color='#416165';
+      else if(light>224)color='#243943';
+    }
     let tint=colors.get(color);
     if(!tint){
       const c=new THREE.Color(color);tint=[Math.round(c.r*255),Math.round(c.g*255),Math.round(c.b*255)];colors.set(color,tint);
@@ -565,7 +577,7 @@ export function* campusBuildSteps(THREE,scene){
   addQuadGrounds(batch,sticks,survey);
   const hill=addHillGrounds(THREE,batch,sticks,survey);
   yield [34, 'Laying out the lawns'];
-  const clearPlanting=(x,z)=>activeSitePlantingClear(x,z)||quadWorksBlocked(x,z)||hill.pavedAt(x,z)||unionPlantingClear(x,z)||stadiumPlantingClear(x,z)||hardscape.inSurvey(x,z);
+  const clearPlanting=(x,z)=>clearCommons(x,z)||activeSitePlantingClear(x,z)||quadWorksBlocked(x,z)||hill.pavedAt(x,z)||unionPlantingClear(x,z)||stadiumPlantingClear(x,z)||hardscape.inSurvey(x,z);
   const courtyardBeds=quadCover.filter(area=>area.id==='hess-court-bed').map(area=>({...area,type:'shrubbery'}));
   const groundFootprints=buildings.filter(b=>!openAtGrade(b));
   const planting=prepareCampusPlanting(survey,network,groundFootprints,[...landcover,...courtyardBeds],points,canopy,clearPlanting,waters,districtCover);

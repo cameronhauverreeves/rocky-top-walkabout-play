@@ -98,8 +98,40 @@ export function createNeighborhoodScenes(T,scene,makePerson,floor,quarry,canStan
       tail.rotation.x=-.65+.10*Math.sin(time*5);
     };
     buildCornhole();
+    playCatch();
   }else if(scene.userData.groceryDoor?.car){
     buildGroceries(scene.userData.groceryDoor);
+  }
+
+  function playCatch(){
+    const lawn=spot('Hodges lawn · a game of catch',45,-51);
+    const players=[[36,-41],[54,-57]].map(([x,z])=>({
+      x,z,y:floor(x,z),actor:person(lawn,'Receiver on the lawn',{role:'fan',backpack:false})
+    }));
+    const ball=new T.Group();ball.name='Football spiral';lawn.group.add(ball);
+    oval(ball,0,0,0,.10,.10,.18,'#8b4723');
+    for(const z of [-.109,.109])oval(ball,0,0,z,.081,.081,.015,'#fff1cb');
+    for(let i=-2;i<=2;i++)box(ball,0,.098,i*.018,.04,.006,.007,'#ffeabb');
+    const from=new T.Vector3(),to=new T.Vector3();
+    lawn.update=time=>{
+      const turn=Math.floor(time/2.72),elapsed=time-turn*2.72,pass=turn%2;
+      const t=clamp((elapsed-.85)/1.53);
+      for(let i=0;i<2;i++){
+        const {actor,x,z,y}=players[i],other=players[1-i];
+        pose(actor,x,y,z,yaw(x,z,other.x,other.z));
+        const arm=actor.limbs[1].arm;
+        // Wind up, extend the forearm and follow through. A pass starts
+        // and ends exactly at the hand, even on an uneven stretch of lawn.
+        arm.rotation.x=i===pass?-1.5-1.65*smooth(elapsed/.6)+2.86*smooth((elapsed-.62)/.64):
+          -.3-1.2*smooth((elapsed-1.5)/.82);
+        actor.limbs[0].arm.rotation.x=i===pass?-.4:-.22-1.22*smooth((elapsed-1.45)/.85);
+        arm.updateWorldMatrix(true,false);
+        (i===pass?from:to).set(.018,-.47,.078).applyMatrix4(arm.matrixWorld);
+      }
+      ball.position.lerpVectors(from,to,t);
+      ball.position.y+=12.4*t*(1-t);
+      ball.rotation.set((t-.5)*.93,yaw(from.x,from.z,to.x,to.z),t*10*tau,'YXZ');
+    };
   }
 
   function buildCornhole(){
@@ -134,6 +166,11 @@ export function createNeighborhoodScenes(T,scene,makePerson,floor,quarry,canStan
     const score=box(scorer.limbs[0].arm,0,-.43,.09,.21,.027,.18,'#c8b17e');
     const bag=box(place.group,0,0,0,.18,.075,.18,'#e59559');
     bag.name='Cornhole bag in play';
+    const lane=scene.userData.tailgateLane={x:place.x,z:place.z,group:place.group,bag,dx,dz,
+      targets:[-1,1].map((side,i)=>{
+        const [x,z]=coords(0,3.85*side);
+        return {x,z,y:boardY[i]+.27};
+      })};
     const spare=box(place.group,0,0,0,.17,.069,.17,'#d9e0cd');
     let turn=0,clock=1,carry=0,waiting=false,fromX=0,fromY=0,fromZ=0,endX=0,endY=0,endZ=0;
     place.update=(time,dt,viewer)=>{
@@ -143,12 +180,13 @@ export function createNeighborhoodScenes(T,scene,makePerson,floor,quarry,canStan
       const inLane=Math.abs(along)<3.5&&Math.abs(cross)<1.05&&Math.abs((viewer?.floorY??0)-boardY[0])<2;
       // A thrower holds at the top of the wind-up until the aisle clears.
       waiting=clock>=1.55&&clock<1.72&&inLane;
-      if(!waiting)clock+=dt;
+      if(!waiting&&!lane.joined)clock+=dt;
       for(const [i,actor] of players.entries()){
         const {x,y,z}=stations[i];
         pose(actor,x,y,z,yaw(x,z,place.x,place.z));
         const arm=actor.limbs[1].arm;
-        if(i===thrower)arm.rotation.x=clock<1.72?.50*smooth(clock/1.4):-1.1*(1-smooth((clock-1.72)/1.1));
+        if(lane.joined)arm.rotation.x=-2.3+.36*Math.sin(time*4.2);
+        else if(i===thrower)arm.rotation.x=clock<1.72?.50*smooth(clock/1.4):-1.1*(1-smooth((clock-1.72)/1.1));
         else arm.rotation.x=-.15-.25*Math.max(0,Math.sin(time*1.4));
       }
       pose(scorer,cx,cy-.46,cz,chair.rotation.y);

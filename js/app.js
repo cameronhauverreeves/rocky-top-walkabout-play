@@ -24,7 +24,13 @@ import {createCampusTraffic} from './campus-traffic.js';
 import {createScooterEncounters} from './scooter-encounters.js';
 import {createCrashFx} from './crash-fx.js';
 import {challenges,createChallenges,flightChallengeGoal} from './campus-challenges.js';
-import {storyOpening,controlsLesson,storyOrder,storyStart,storyHostSpot,storyAfter,storyStep,nextStoryChallenge} from './campus-story.js';
+import {createCampusExtras} from './campus-extras.js';
+import {installRideRamps} from './ride-ramps.js';
+import {createRideStyle} from './ride-style.js';
+import {createStudentCard} from './student-card.js';
+import {decorateCommons} from './commons-crossing.js';
+import {createHideaways} from './hideaways.js';
+import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,storyStep,nextStoryChallenge} from './campus-story.js';
 import {createGuideArrows,createGoalBeacon,createWrongWayWatch,wrongWayLines} from './guide-arrows.js';
 import {rescueSpot} from './rescue.js';
 import {createGuideTips} from './guide-tips.js';
@@ -32,7 +38,7 @@ import {createNoRideZones} from './ride-limits.js';
 import {crashSpeed} from './flight-physics.js';
 import {createCampusWalkerFactory} from './campus-person.js';
 import {createStoryBox} from './story-box.js';
-import {saveChallengeLocation,takeChallengeLocation} from './challenge-location.js';
+import {saveChallengeLocation,takeChallengeLocation,readBookmark,writeBookmark,clearBookmark} from './challenge-location.js';
 import {createChallengeMarker} from './challenge-marker.js';
 import {createChallengeBoard} from './challenge-board.js';
 import {addRideBoosts,rideBoostPads} from './ride-boosts.js';
@@ -97,7 +103,8 @@ const progressKey = atQuarry ? 'rocky-top-walkabout:quarry:visited:v1' : 'rocky-
 let district, guides = campusGuides, visited = new Set();
 let renderer, camera, scene, campus, updateWalkers;
 let traveler, followCamera, flight, traffic, rideBoosts, sharedRides, studentRiders, fx;
-const encounters=createScooterEncounters();
+let styleRun, extras, student, hideaways;
+const encounters=createScooterEncounters(target=>styleRun?.nearMiss(target));
 let challengeStorage;
 try { challengeStorage = window.localStorage; } catch {}
 let tabStorage;
@@ -105,11 +112,13 @@ try { tabStorage = window.sessionStorage; } catch {}
 const challengeGame = createChallenges(challengeStorage);
 const challengeBoard = createChallengeBoard(challengeGame, {
   canStand:(x,z,y) => campus?.canStand(x,z,y) ?? true,
+  player:()=>player,three:()=>THREE,scene:()=>scene,heightAt:(x,z)=>campus.surfaceHeight(x,z),
+  riders:()=>studentRiders?.riders??[],rides:()=>sharedRides?.parked()??[],
   select: challenge => playChallenge(challenge),
   restart: challenge => playChallenge(challenge, true),
   leave: () => {
+    saveActiveJourney();
     pauseChallenge();
-    challengeGame.quit();
     challengeBoard.dialog.close();
     start();
     announce('Back to exploring campus');
@@ -121,7 +130,7 @@ const story = createStoryBox(get('story-box'));
 let guideArrows = null, goalBeacon = null;
 const wrongWay = createWrongWayWatch();
 const guideTips = createGuideTips(get('guide-tip'), challengeStorage);
-let lastWrongWay = '', doorNoticeAt = -Infinity, tipStart = null, tipTravel = 0, runSeen = false, flightLessonTried = false, lastGuidePose = null;
+let lastWrongWay = '', doorNoticeAt = -Infinity, flightLessonTried = false, lastGuidePose = null;
 // The RA who opens the story stands beside Davy outside Publix and waves
 // while talking, then stays there until Davy has walked off.
 let storyHost = null;
@@ -261,7 +270,7 @@ for (const walk of Object.values(walks)) {
   });
 }
 let guided = null;
-let trailDestination=null,leavingDistrict=false;
+let trailDestination=null,leavingDistrict=false,classRun=false;
 let mapAerial = false;
 const fullMapView = { full: true, zoom: 1, cx: 25, cz: 75 };
 let skyDome, sunLight;
@@ -284,7 +293,7 @@ const lightRight = new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),aft
 const lightUp = new THREE.Vector3().crossVectors(afternoonSun,lightRight).normalize();
 
 function placeSunShadow(ground) {
-  const radius=flying ? 310 : 135;
+  const radius=flying ? 310 : 110;
   const ahead=flying ? Math.min(165,Math.max(0,player.altitude)*.88) : 0;
   const x=player.x-ahead*Math.sin(player.yaw),z=player.z-ahead*Math.cos(player.yaw);
   if(radius===shadowRadius && Math.hypot(x-shadowX,z-shadowZ)<(flying?80:36)) return;
@@ -307,7 +316,7 @@ function placeSunShadow(ground) {
   renderer.shadowMap.needsUpdate=true;
 }
 function makeAtmosphere() {
-  const sun = new THREE.DirectionalLight(0xffdaa8, 3.17);
+  const sun = new THREE.DirectionalLight(0xffdda9, 3.5);
   sunLight = sun;
   sun.position.copy(afternoonSun);
   sun.castShadow = true;
@@ -316,8 +325,8 @@ function makeAtmosphere() {
   sun.shadow.bias = -0.0002;
   sun.shadow.normalBias = 0.12;
   sun.shadow.radius = 2.6;
-  const fill = new THREE.HemisphereLight(0xb1d4db, 0x77918b, 1.64);
-  scene.fog = new THREE.FogExp2(campusHorizon, .00039);
+  const fill = new THREE.HemisphereLight(0xbcdde5, 0x8d998c, 1.67);
+  scene.fog = new THREE.FogExp2(campusHorizon, .00051);
   skyDome = createPosterSky(THREE);
   scene.add(sun, sun.target, fill, skyDome);
 }
@@ -346,7 +355,12 @@ async function initializeWorld(showStage) {
     campus = district ? step.value : extendCampusTravel(THREE,scene,step.value);
     if(district)travelSign(THREE,scene,-30,campus.surfaceHeight(-30,-247),-247,.35,'UT campus','Via Cherokee Trail');
     await showStage(86, 'Getting Davy and his rides ready');
+    installRideRamps(THREE,scene,campus,atQuarry);
+    if(!atQuarry)decorateCommons(THREE,scene,campus);
     flight = createFlight(campus);
+
+    if(!atQuarry)hideaways=createHideaways(THREE,scene,campus,{player,announce,resetTraveler,
+      award:event=>styleRun.award(event.id,event.label,event.points)});
     followCamera = createFollowCamera(THREE, scene, camera);
     traveler = createTraveler(THREE, scene, campus, followCamera.groundContactY);
     if (!district) {
@@ -372,6 +386,12 @@ async function initializeWorld(showStage) {
         tryClaim:sharedRides.claimOccupied
       });
     }
+    styleRun=createRideStyle(THREE,scene,campus,traveler,{atQuarry,onScore:event=>student?.score(event),
+      sound:()=>audioReady&&soundOn?audio:null});
+    const award=event=>styleRun.award(event.id,event.label,event.points);
+    extras=createCampusExtras(THREE,scene,campus,{traffic,player,announce,resetTraveler,quarry:atQuarry,onAward:award});
+    student=createStudentCard(THREE,scene,campus,traveler,{atQuarry,storage:challengeStorage,
+      game:challengeGame,challenges,announce,award,showPanel,renderFrame});
     await showStage(92, 'Inking the scenery');
     applyPosterInks(THREE, scene);
     fx = createCrashFx(THREE, scene, camera, {floor:(x,z,y)=>campus.surfaceHeight(x,z,y)});
@@ -379,6 +399,14 @@ async function initializeWorld(showStage) {
     await showStage(96, 'Drawing the first view');
     resize();
     get('play-button').disabled = false;
+    get('record-button').hidden=false;
+    const saved=challenges.find(c=>c.id===challengeGame.active?.id);
+    if (saved || challengeGame.completedCount) {
+      get('play-label').textContent='Continue';
+      get('continue-detail').hidden=false;
+      get('continue-detail').textContent=saved ? saved.title + '  ·  Step ' + (challengeGame.active.step+1) : challengeGame.completedCount+' challenges complete';
+      get('intro-description').textContent='Welcome back, Davy. Pick up where you left off or take the long way around campus.';
+    }
     get('challenges-button').hidden = Boolean(district);
   } catch (error) {
     console.error('Campus rendering could not start.', error);
@@ -419,6 +447,8 @@ function resetPosition() {
 
 function rescuePlayer() {
   if (!active || !campus || story.showing || delivery || leavingDistrict) return;
+  extras?.leave();
+  hideaways?.leave();
   const spot = rescueSpot(campus,player,atQuarry,(x,z,y)=>parkedCarBlocks(scene,x,z,y));
   if (!spot) { announce('Couldn’t find a clear landing. Try again in a moment.'); return; }
   for (const panel of [mapDialog,helpDialog]) if (panel.open) panel.close();
@@ -443,6 +473,7 @@ function rescuePlayer() {
 }
 
 function resetTraveler() {
+  styleRun?.reset();
   encounters.reset();
   fx?.clear();
   player.fallSpeed = null;
@@ -458,6 +489,7 @@ function resetTraveler() {
 // Ground under the camera boom, on Davy's level. A deck or bridge overhead
 // is not ground to climb over; the boom's own collision handles ceilings.
 function cameraGround(x,z,floorY){
+  if(hideaways?.inside)return player.floorY;
   const y=campus.surfaceHeight(x,z,floorY);
   if(Number.isFinite(y)&&y<floorY+3)return y;
   const terrain=campus.groundHeight?.(x,z);
@@ -466,7 +498,9 @@ function cameraGround(x,z,floorY){
 // The resting follow-camera angle: a little above Davy, looking down the path.
 const restPitch=.06;
 function renderFrame(dt = 0) {
-  const ground = flying ? campus.groundHeight(player.x, player.z) : player.floorY;
+  // Let the rider rise in frame on a hop while keeping the landing visible.
+  const lift = riding && !reducedMotion.matches ? traveler.motion.tricks?.liftHeight || 0 : 0;
+  const ground = flying ? campus.groundHeight(player.x, player.z) : player.floorY - lift*.42;
   if (!Number.isFinite(eyeFloor) || flying || player.fallSpeed != null || Math.abs(ground-eyeFloor)>1.2) eyeFloor=ground;
   else eyeFloor += (ground-eyeFloor) * (1-Math.exp(-dt*17));
   const y = eyeFloor + 1.72 + player.altitude;
@@ -474,9 +508,10 @@ function renderFrame(dt = 0) {
   placeSunShadow(ground);
   let showTraveler = active;
   const flightView = active && flying;
-  if (!riding || reducedMotion.matches) rideFovKick = 0;
+  if ((!riding && !traveler.recovering) || reducedMotion.matches) rideFovKick = 0;
   else {
-    const extra = active && traveler.motion.boostTime > 0 ? 3.5 * Math.min(1, traveler.motion.boostTime / .45) : 0;
+    const extra = active ? (traveler.recovering ? 6 : player.fallSpeed != null ? 4 : 0)
+      + 6*Math.min(1,(traveler.motion.boostTime || 0)/.6) + 2*Math.min(1,Math.abs(traveler.motion.speed)/16) : 0;
     rideFovKick += (extra - rideFovKick) * -Math.expm1(-7 * dt);
     if (rideFovKick < .015) rideFovKick = 0;
   }
@@ -490,7 +525,8 @@ function renderFrame(dt = 0) {
       pitch:player.pitch,riding,flying,dt,speed:flying?flight.state.speed:traveler.motion.speed,
       ground:cameraGround,
       bank:flying&&!reducedMotion.matches?flight.state.bank:0});
-    showTraveler = clearance > .55;
+    showTraveler = clearance > .55 && !extras?.onBus;
+    if (extras?.onBus) extras.camera(camera);
   } else {
     camera.position.set(player.x, y, player.z);
     camera.rotation.set(player.pitch, player.yaw, 0);
@@ -549,6 +585,8 @@ function clipCollision(hit,now){
 }
 let clipQuietUntil=0;
 function playerCollision(hit,now){
+  styleRun?.collision(hit);
+  extras?.impact(hit.target);
   if(hit.glancing)return clipCollision(hit,now);
   const target=hit.target,rm=reducedMotion.matches;
   const mode=flying?'fly':riding?'ride':'walk';
@@ -579,7 +617,9 @@ function playerCollision(hit,now){
   if(flying&&knocked){
     strikeCount=now<strikeUntil?strikeCount+1:1;strikeUntil=now+2500;
     announce(strikeCount>=3?'Strike! '+strikeCount+' down':strikeCount===2?'Double!':'Bowled over!');
-  }else if(outcome==='wipeout'||outcome==='hood'||outcome==='pratfall'||outcome==='flattened')announce(crashLine(outcome));
+  }else if(outcome==='wipeout'||outcome==='hood'||outcome==='pratfall'||outcome==='flattened'){
+    student?.crash();announce(crashLine(outcome));
+  }
 }
 // A student on a bike or scooter ran into Davy or someone else.
 function riderCollision(event,now){
@@ -590,6 +630,7 @@ function riderCollision(event,now){
   crashSound('thud',point,.4);crashSound('clatter',point,.3);
   if(event.type==='viewer'){
     if(flying||riding||player.fallSpeed!=null||story.showing)return;
+    student?.crash();
     traveler.knockdown(player,event.dx,event.dz,event.speed,rm,crashProbe);
     announce(crashLine('flattened'));
   }else if(event.target)fx?.daze(event.target);
@@ -632,7 +673,7 @@ function frame(now) {
     const oldX = player.x, oldZ = player.z, oldY = player.altitude;
     const before={x:oldX,y:flying?flight.state.y:player.floorY,z:oldZ};
     if (delivery) animateDelivery(dt);
-    if(active && !delivery?.animating && !story.showing && !(flying && flightPaused))updatePlayer(dt);
+    if(active && !extras?.onBus && !delivery?.animating && !story.showing && !(flying && flightPaused))updatePlayer(dt);
     else lastBackdropFrame=now;
     if(active && crossesDistrict(atQuarry,player.x,player.z)){
       crossDistrict();
@@ -644,7 +685,7 @@ function frame(now) {
     Object.assign(activityViewer,{x:player.x,z:player.z,y:flying?flight.state.y:player.floorY,
       floorY:flying?flight.state.y:player.floorY,heading:traveler.motion.yaw,yaw:player.yaw,
       speed:flying?flight.state.speed:traveler.motion.speed,travelMode:flying?'fly':riding?rideType:'walk'});
-    activityViewer.stunned=traveler.recovering;
+    activityViewer.stunned=traveler.recovering||extras?.onBus||story.showing;
     if (!reducedMotion.matches || Math.hypot(player.x-crowdX, player.z-crowdZ) > 12) {
       updateWalkers?.(campusTime, activityViewer);
       crowdX = player.x; crowdZ = player.z;
@@ -652,8 +693,9 @@ function frame(now) {
     const people=updateWalkers?.targets()??[];
     const riderEvents=studentRiders?.update(active ? dt : 0,activityViewer,{people,reducedMotion:reducedMotion.matches});
     if(active&&riderEvents?.length)for(const event of riderEvents)riderCollision(event,now);
-    traffic?.update(active&&!reducedMotion.matches?dt:0,activityViewer,people,trafficSound);
-    if(active&&!delivery?.animating&&!traveler.recovering&&(flying||player.fallSpeed==null)){
+    traffic?.update(active&&(!reducedMotion.matches||extras?.onBus)?dt:0,activityViewer,people,trafficSound);
+    extras?.update(active?dt:0,activityViewer,reducedMotion.matches);
+    if(active&&!story.showing&&!extras?.onBus&&!delivery?.animating&&!traveler.recovering&&(flying||player.fallSpeed==null)){
       const groups=flying?[people,studentRiders?.targets()]
         :[people,studentRiders?.targets(),traffic?.targets(),riding?nearbyParkedCars(scene,player.x,player.z):null];
       const hit=encounters.update(dt,before,activityViewer,flying?flight.state.yaw:traveler.motion.yaw,groups,
@@ -672,7 +714,15 @@ function frame(now) {
     updateStoryHost(now/1000);
     // A recipient who stayed behind goes back to their day once Davy is well away.
     if(challengeMarker?.lingering)challengeMarker.dropFar(player.x,player.z,45);
-    if (challengeRunning) updateChallenge(now, dt);
+    if (challengeRunning && !story.showing) updateChallenge(now, dt);
+    challengeBoard.animate();
+    if(active){
+      const enabled=!story.showing&&!delivery?.animating&&!extras?.onBus;
+      styleRun.update(dt,before,activityViewer,{enabled,reducedMotion:reducedMotion.matches});
+      student.update(dt,activityViewer,before,enabled,reducedMotion.matches);
+      hideaways?.update(player);
+      if (challengeRunning && enabled && now-lastBookmark>3000) rememberJourney();
+    }
     if (active) updateGuidance(now, realDt);
     if (delivery) challengeMarker.updateHandoff(delivery.time);
     renderFrame(dt);
@@ -693,7 +743,7 @@ function frame(now) {
         audio.update(dt, {
           x: player.x, z: player.z, y: flying ? flight.state.y : player.floorY,
           yaw: Math.atan2(-listenerForward.x, -listenerForward.z), forward: listenerForward, up: listenerUp,
-          speed, travelMode: flying ? 'fly' : riding ? rideType : 'walk', surface: audioSurface,
+          speed:extras?.onBus?0:speed, travelMode: flying ? 'fly' : riding ? rideType : 'walk', surface: audioSurface,
           motorPower: traveler.motion.motorPower,
           active, airborne: flying || player.fallSpeed != null, time: now / 1000, altitudeAboveGround: player.altitude,
           insideGym: !flying && campus.inHperGym?.(player.x,player.z),
@@ -709,7 +759,7 @@ function frame(now) {
         lastPosition = position;
         refreshHud();
         refreshMaps();
-      } else if (studentRiders && !flying && !riding) refreshInteraction();
+      } else if (!flying && !riding) refreshInteraction();
       lastMap = now;
     }
   }
@@ -717,6 +767,7 @@ function frame(now) {
 }
 
 function walkStep(x, z) {
+  if(hideaways?.inside)return hideaways.walk(x,z);
   if (!campus.canStand(x, z, player.floorY) || parkedCarBlocks(scene,x,z,player.floorY)) return false;
   const nextFloor = campus.surfaceHeight(x, z, player.floorY);
   const rise=nextFloor-player.floorY;
@@ -784,8 +835,9 @@ function updatePlayer(dt) {
       const pad=rideBoosts.crossing(oldX,oldZ,player.x,player.z,player.floorY);
       if(pad){
         traveler.boost(rideType);
+        styleRun?.boost(pad);
         if (audioReady && soundOn) audio.rideBoost(rideType);
-        announce('Speed boost!');
+
       }
     }
     get('view-controls').classList.toggle('ride-boosted',traveler.motion.boostTime>0);
@@ -850,6 +902,8 @@ function start(focus = true) {
   guideRail.start();
   syncSoundPause();
   intro.hidden = true;
+  updateResume();
+  get('quarry-race').hidden=!district||Boolean(trailDestination);
   get('view-controls').hidden = false;
   joystick.hidden = !touchQuery.matches;
   refreshHud();
@@ -865,20 +919,32 @@ function parkingPose() {
 function nearbyRide(kind) {
   if (!active || flying || riding || player.fallSpeed != null) return null;
   const pose = parkingPose();
-  const parked = sharedRides?.nearest(pose,kind);
-  const occupied = studentRiders?.nearby(pose,kind);
-  if (!parked) return occupied;
-  if (!occupied) return parked;
-  const distance = ride => Math.hypot(ride.x-player.x,ride.z-player.z);
-  return distance(occupied) < distance(parked) ? occupied : parked;
+  function closest(type,exclude) {
+    const parked = sharedRides?.nearest(pose,type,undefined,exclude);
+    const occupied = studentRiders?.nearby(pose,type,exclude);
+    if (!parked) return occupied;
+    if (!occupied) return parked;
+    const distance = ride => Math.hypot(ride.x-player.x,ride.z-player.z);
+    return distance(occupied) < distance(parked) ? occupied : parked;
+  }
+  // Don't make the last scooter you dropped mask a fresh one in the same rack.
+  if (challengeRunning && challengeGame.target?.heist && kind!=='bike') {
+    const fresh=closest('scooter',challengeGame.active.taken);
+    if(fresh)return fresh;
+  }
+  return closest(kind);
 }
 function findRide(kind) {
-  const ride = sharedRides?.nearest(parkingPose(),kind,Infinity);
+  const heist = challengeRunning && challengeGame.target?.heist;
+  const ride = sharedRides?.nearest(parkingPose(),heist?'scooter':kind,Infinity,
+    heist?challengeGame.active.taken:undefined);
   if (!ride) { announce('No parked rides in this area'); return; }
   const name = ride.kind === 'scooter' ? 'Scooter' : 'Bike';
   locateOnMap(ride.x,ride.z,name,true);
 }
 function parkBeforeTravel() {
+  extras?.leave();
+  hideaways?.leave();
   if (!riding) return;
   if (player.fallSpeed != null || !sharedRides.park(parkingPose())) sharedRides.releaseHeld();
   riding = false;
@@ -910,7 +976,9 @@ function landingSpot() {
 }
 
 function setTravelMode(mode, {heldId, target} = {}) {
-  if (!renderer || mode === travelMode()) return;
+  if (!renderer || mode === travelMode() || story.showing || delivery?.animating) return;
+  extras?.leave();
+  if (hideaways?.inside && mode!=='walk') { announce('Step outside first');return; }
   if (mode === 'fly' && !challengeGame.flightUnlocked) { showFlightProgress(); return; }
   let pickup;
   if (mode === 'bike' || mode === 'scooter') {
@@ -928,6 +996,7 @@ function setTravelMode(mode, {heldId, target} = {}) {
         refreshInteraction();
         return;
       }
+      if(pickup.occupied)extras?.theft(pickup);
       Object.assign(player,{x:pickup.x,z:pickup.z,floorY:pickup.y,yaw:pickup.yaw});
       eyeFloor = pickup.y;
       traveler.motion.yaw = pickup.yaw;
@@ -974,6 +1043,7 @@ function setTravelMode(mode, {heldId, target} = {}) {
     orbitHold = 0;
     message = touchQuery.matches ? 'Steer with your thumb · Push fully forward to boost' : '← → to bank · Space to climb · Q to dive';
   }
+  if ((guideTips.active==='walk' && mode!=='walk') || (guideTips.active==='fly' && mode!=='fly')) guideTips.stop();
   flying = mode === 'fly';
   riding = mode === 'bike' || mode === 'scooter';
   if (riding) rideType = mode;
@@ -1191,7 +1261,7 @@ function refreshHud() {
   else if (campus?.inRobinsonLobby?.(player.x,player.z)) place = 'Robinson Hall · Front desk';
   else if (campus?.inHperGym?.(player.x,player.z)) place = 'HPER badminton gym';
   const floor = flying ? flight.state.y : player.floorY;
-  get('place-name').textContent=place;
+  get('place-name').textContent=hideaways?.inside ? hideaways.name : place;
   get('elevation-label').hidden=!Number.isFinite(floor);
   get('elevation-value').textContent=Number.isFinite(floor)?Math.round((floor+(district?.datum ?? terrainDatumM))*3.28084)+' ft elev.':'';
   nearbyLandmark = shortest < 14 ? nearest : null;
@@ -1202,8 +1272,9 @@ function refreshHud() {
   const count = get('progress-count');
   if (count.textContent !== completion) {
     count.textContent = completion;
-    get('map-progress').textContent = completion + ' explored';
   }
+  const mapProgress=get('map-progress');
+  if (mapProgress.textContent!==completion+' explored') mapProgress.textContent=completion+' explored';
   const progress = get('guide-progress');
   progress.setAttribute('aria-valuemax', String(landmarks.length));
   progress.setAttribute('aria-valuenow', String(visited.size));
@@ -1227,10 +1298,15 @@ function refreshInteraction() {
   if (active && !delivery?.animating && !flying) {
     exchange = nearbyExchange();
     const postcard = nearbyPostcard();
-    if (exchange) action = exchange;
+    const extraAction = !riding && !hideaways?.inside && extras?.prompt();
+    const secret = !riding && hideaways?.prompt();
+    if (extras?.onBus || extras?.playing) action = extraAction;
+    else if (hideaways?.inside) action = secret;
+    else if (exchange) action = exchange;
     else if (postcard) action = 'Stamp postcard · ' + guides[postcard].title;
     // On a ride, E means get off: passing a landmark or a sign must not take it over.
     else if (riding) action = '';
+    else if (extraAction || secret) action = extraAction || secret;
     else if (campus?.nearDeskSign?.(player.x,player.z)) action = 'Read desk sign';
     else {
       promptedRide = nearbyRide();
@@ -1309,8 +1385,12 @@ function openChallenges(result) {
   showPanel(challengeBoard.dialog);
 }
 
-function playChallenge(challenge, restart = false) {
-  if (!campus || district) return;
+function playChallenge(challenge, restart = false, restored = false) {
+  if (!campus || district || !challenge) return;
+  hideaways?.leave();
+  story.cancel();
+  if(guideTips.active==='walk')guideTips.stop();
+  extras?.leave();
   dismissDelivery();
   const resume = !restart && challengeGame.active?.id === challenge.id;
   challengeBoard.dialog.close();
@@ -1318,7 +1398,17 @@ function playChallenge(challenge, restart = false) {
     canvas.focus({preventScroll:true});
     return;
   }
-  if (!resume) challengeGame.start(challenge.id, !restart);
+  if (!resume) {
+    if(challengeRunning)rememberJourney();
+    if(restart)clearBookmark(challengeStorage,challenge.id);
+    challengeGame.start(challenge.id, !restart);
+  }
+  // A delivery is always resumed where it was paused, even if free roam
+  // has taken the player across campus in the meantime.
+  if (!restored && !restart && (resume || challengeGame.active.step)) {
+    const saved=readBookmark(challengeStorage,challengeGame.active);
+    if(!restorePose(saved) && challengeGame.active.step)challengeGame.active.assisted=true;
+  }
   stopGuidedWalk();
   challengeRunning = true;
   syncChallengeTravel();
@@ -1326,17 +1416,22 @@ function playChallenge(challenge, restart = false) {
   start(false);
   drawChallengeMarker(performance.now());
   challengeBoard.track(player,travelMode());
+  rememberJourney();
   refreshMaps();
   renderFrame();
   canvas.focus({preventScroll:true});
 }
 
 function pauseChallenge() {
+  story.cancel();
+  if(guideTips.active==='walk')guideTips.stop();
   dismissDelivery();
   if (!challengeRunning) return;
+  rememberJourney();
   challengeRunning = false;
   syncChallengeTravel();
   challengeGame.interrupt();
+  updateResume();
   markerTarget = null;
   challengeMarker.update(null);
   challengeBoard.track(null);
@@ -1348,7 +1443,7 @@ function drawChallengeMarker(now) {
   if (target !== markerTarget) {
     markerTarget = target;
     markerY = target && (target.y ?? campus.surfaceHeight(target.x, target.z));
-  } else if (target?.chase) markerY = campus.surfaceHeight(target.x, target.z, markerY);
+  } else if (target?.chase || target?.heist) markerY = campus.surfaceHeight(target.x, target.z, markerY);
   challengeMarker.update(target, markerY, now / 1000, reducedMotion.matches);
 }
 
@@ -1380,7 +1475,18 @@ function animateDelivery(dt) {
 
 function handleChallengeEvent(event, completedTarget) {
   if (!event) return;
-  if (event.type === 'complete') updateFlightReward();
+  if (event.type === 'complete') {
+    clearBookmark(challengeStorage,event.id);
+    updateFlightReward();
+    const medal=event.medal||'Bronze';
+    styleRun.award('medal',medal+' medal',medal==='Gold'?750:medal==='Silver'?500:300);
+    student.persist();
+  }
+  if (event.sidequest && event.type==='complete') {
+    pauseChallenge();
+    openChallenges(event);
+    return;
+  }
   if (event.type === 'complete' && completedTarget?.marker === 'handoff') {
     releaseControls();
     const duration = challengeMarker.beginHandoff(0, reducedMotion.matches);
@@ -1400,12 +1506,14 @@ function handleChallengeEvent(event, completedTarget) {
     // Caught mid-errand: the prankster has a word before Davy rides on.
     const caught = storyStep(event);
     if (caught) {
+      lastChallengeTick=undefined;
       releaseControls();
       traveler.motion.speed = 0;
       story.open(caught,{reducedMotion:reducedMotion.matches,onClose:()=>canvas.focus({preventScroll:true})});
     }
     drawChallengeMarker(performance.now());
     challengeBoard.track(player,travelMode());
+    rememberJourney();
   }
   refreshHud();
   refreshMaps();
@@ -1415,13 +1523,22 @@ function handleChallengeEvent(event, completedTarget) {
 // the conversation ends, that errand starts from right where he stands.
 function tellStory(event) {
   releaseControls();
-  const {lines,next} = storyAfter(event, challengeGame.record);
+  const {lines,next} = storyAfter(event, challengeGame.record,{touch:touchQuery.matches});
+  const side = !storyOrder.includes(event.id);
+  if(side){
+    // Side games should never drag free-roam players back into the story.
+    const reward=event.earnedFlight ? lines.filter(([,line])=>/WINGS|FLIGHT|take off/.test(line)) : [];
+    if(reward.length)story.open(reward,{reducedMotion:reducedMotion.matches,onClose:()=>openChallenges(event)});
+    else openChallenges(event);
+    return;
+  }
+  if(event.medal)lines.unshift([null,event.medal.toUpperCase()+' MEDAL  ·  '+challenges.find(c=>c.id===event.id).title]);
   story.open(lines,{reducedMotion:reducedMotion.matches,onClose:()=>continueStory(next)});
 }
 function continueStory(next) {
   canvas.focus({preventScroll:true});
   const challenge = next && challenges.find(activity => activity.id === next);
-  if (!challenge) return;
+  if (!challenge) {dismissDelivery();updateResume();return;}
   if (delivery) challengeMarker.keepRecipient();
   playChallenge(challenge);
   announce('New errand · ' + challenge.title);
@@ -1441,7 +1558,7 @@ function updateGuidance(now, realDt) {
   lastGuidePose = {x:player.x,z:player.z};
   if (target !== lastWrongWay || jumped) { wrongWay.reset(); lastWrongWay = target; }
   const moving = flying ? flight.state.speed > 3 : Math.abs(traveler.motion.speed) > .8 || keys.size > 0;
-  if (target && progress && !story.showing && !delivery && !target.chase &&
+  if (target && progress && !story.showing && !delivery && !target.chase && !target.heist &&
       wrongWay.check(time, progress.remaining, progress.dist, moving))
     announce(wrongWayLines[Math.floor(Math.random()*wrongWayLines.length)]);
   // Bumped a walk-in building's door on a ride.
@@ -1453,12 +1570,8 @@ function updateGuidance(now, realDt) {
     }
     traveler.motion.doorBlocked = null;
   }
-  // Tips: how far Davy has travelled, and whether he has run.
-  if (tipStart) {
-    tipTravel += Math.hypot(player.x - tipStart.x, player.z - tipStart.z);
-    tipStart = {x:player.x, z:player.z};
-  }
-  if (!flying && !riding && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && Math.abs(traveler.motion.speed) > .5) runSeen = true;
+  if (guideTips.active==='walk' && (riding||flying||challengeGame.active?.id!=='game-ball'||
+      challengeGame.active?.step!==0)) guideTips.stop();
   if (flying && !flightLessonTried && !guideTips.active) { flightLessonTried = true; startFlightLesson(); }
   guideTips.hide(story.showing || document.querySelector('dialog[open]') !== null);
   guideTips.update(time);
@@ -1467,27 +1580,12 @@ function updateGuidance(now, realDt) {
 const keep = html => '<span class="tip-phrase">'+html+'</span>';
 function startWalkLesson() {
   const touch = touchQuery.matches;
-  const key = k => '<kbd>'+k+'</kbd>';
-  tipStart = {x:player.x, z:player.z}; tipTravel = 0; runSeen = false;
-  const from = tipTravel;
-  const atRobinson = () => {
-    const t = challengeGame.active?.id === 'game-ball' && challengeGame.active.step === 0 && challengeGame.target;
-    return !!t && Math.hypot(player.x - t.x, player.z - t.z) < 30;
-  };
-  guideTips.start('walk', [
-    {html: touch ? 'Push the <b>stick</b> forward to walk.' : keep('Hold '+key('↑')+' or '+key('W')+' to walk.')+' '+keep(key('←')+' '+key('→')+' or '+key('A')+' '+key('D')+' to turn.'),
-      done: () => tipTravel - from > 6},
-    {html: touch ? 'Push the stick all the way to <b>run</b>.' : 'Hold '+key('Shift')+' for extra speed: <b>run</b>!',
-      done: () => runSeen || riding || touch && traveler.motion.speed > 3},
-    {html: touch ? 'Walk up to a scooter and tap <b>Ride</b>.' : 'Walk up to a scooter and press '+key('E')+' to hop on.',
-      done: () => riding},
-    // Stays up for the whole ride, until Davy pulls up at Robinson.
-    {html: 'Follow the <b>orange arrows</b> on the ground to the glowing beacon.',
-      done: () => atRobinson() || challengeGame.active?.id !== 'game-ball' || challengeGame.active?.step > 0},
-    // Only now, at the door, and only if he is still riding.
-    {html: touch ? 'You’re here! Tap <b>Get off</b> and walk in.' : 'You’re here! Press '+key('E')+' to <b>hop off</b> and walk in.',
-      skip: () => !riding || !atRobinson(), done: () => !riding},
-  ]);
+  const began=performance.now();
+  const {x,z}=player;
+  guideTips.start('walk', [{
+    html: touch?'Push up to walk or tap <b>Ride</b>.':'<kbd>W</kbd> to walk · <kbd>A</kbd> <kbd>D</kbd> to turn',
+    done:()=>Math.hypot(player.x-x,player.z-z)>4 || performance.now()-began>6200,
+  }]);
 }
 function startFlightLesson() {
   const touch = touchQuery.matches, key = k => '<kbd>'+k+'</kbd>';
@@ -1513,6 +1611,7 @@ function crashFromFlight(strike) {
   if (flying) return;
   if (strike.speed < crashSpeed) { announce('Touched down'); return; }
   const rm = reducedMotion.matches, point = {x:player.x,y:player.floorY,z:player.z};
+  student?.crash();
   traveler.crashRoll(player,strike.dx,strike.dz,strike.speed,rm,crashProbe);
   fx?.impact(point,{strength:Math.min(1,strike.speed/30),kind:'davy',dx:strike.dx,dz:strike.dz,reducedMotion:rm});
   fx?.dust(point,.8,strike.dx,strike.dz);
@@ -1520,30 +1619,30 @@ function crashFromFlight(strike) {
   announce(crashLandings[Math.floor(Math.random()*crashLandings.length)]);
 }
 
-// Play: carry on with the story. A new player starts outside Publix and
-// heads to Robinson Hall for the game ball; a returning one picks up their
-// errand where it begins.
+function updateResume(){
+  const c=challenges.find(item=>item.id===challengeGame.active?.id);
+  const button=get('resume-errand');
+  button.hidden=Boolean(!active||challengeRunning||district||!c||guided||trailDestination);
+  if(!button.hidden)button.textContent='Resume · '+c.title+' →';
+}
 function play() {
   if (!renderer) return;
-  const id = !district && campus ? challengeGame.active?.id ?? nextStoryChallenge(challengeGame.record) : null;
-  const challenge = id && challenges.find(activity => activity.id === id);
-  if (!challenge) { start(); return; }
-  const opening = !challengeGame.active && id === storyOrder[0];
-  playChallenge(challenge);
-  parkBeforeTravel();
-  flying = false;
-  updateMode();
+  const saved = challengeGame.active;
+  const id = saved?.id ?? nextStoryChallenge(challengeGame.record);
+  const challenge = challenges.find(activity => activity.id === id);
+  if (!challenge || district) { start(); return; }
+  if (saved && readBookmark(challengeStorage,saved)) return playChallenge(challenge);
+  const opening = id===storyOrder[0] && !saved?.step && !challengeGame.record(id).finishes;
   if (opening) {
-    // Facing the store, tilted up so the Publix sign is in view.
     arriveAtRouteStart([[storyStart.x,storyStart.z],[storyStart.lookX,storyStart.lookZ]]);
     player.pitch = storyStart.pitch;
     showStoryHost();
   }
-  else arriveAtRouteStart(challengeGame.target.route);
-  refreshHud(); refreshMaps(); renderFrame();
+  playChallenge(challenge);
+  rememberJourney();
   if (opening) {
     releaseControls();
-    story.open([...storyOpening,...controlsLesson(touchQuery.matches)],{reducedMotion:reducedMotion.matches,onClose:()=>{
+    story.open(storyOpening,{reducedMotion:true,onClose:()=>{
       canvas.focus({preventScroll:true});
       startWalkLesson();
     }});
@@ -1557,7 +1656,10 @@ function updateChallenge(now, frameDt) {
   lastChallengeTick = now;
   const chased = challengeGame.target;
   handleChallengeEvent(challengeGame.update({x:player.x,z:player.z,y:player.floorY,
-    mode:flying?'fly':riding?rideType:'walk',dt,frameDt}), chased);
+    mode:flying?'fly':riding?rideType:'walk',dt,frameDt,
+    rideId:riding && rideType==='scooter'?sharedRides.held?.id:null,
+    grounded:player.fallSpeed==null,
+    surface:challengeGame.active?.id==='floor-lava'?campus.bikeSurface(player.x,player.z,player.floorY):null}), chased);
   if (!challengeRunning) return;
   drawChallengeMarker(now);
   if (now - lastMap > 80) challengeBoard.track(player,travelMode());
@@ -1570,7 +1672,18 @@ function interactionPose() {
   return {x:player.x,z:player.z,y:player.floorY,mode:travelMode()};
 }
 
+let lastBookmark=0;
+function rememberJourney(){
+  lastBookmark=performance.now();
+  if(!challengeRunning||district||!campus||hideaways?.inside||extras?.onBus||player.fallSpeed!=null)return;
+  const {x,z,floorY,yaw,pitch,altitude}=player;
+  if(challengeGame.active?.step)challengeGame.save();
+  writeBookmark(challengeStorage,challengeGame.active,{x,z,floorY,yaw,pitch,altitude,
+    heading:flying?flight.state.yaw:traveler.motion.yaw,mode:travelMode(),rideId:riding?sharedRides.held?.id:null});
+}
 function saveActiveJourney() {
+  rememberJourney();
+  if (extras?.onBus || hideaways?.inside)return;
   if (riding && !leavingDistrict && player.fallSpeed == null) sharedRides.remember(parkingPose());
   if (!campus || district || leavingDistrict) return;
   const {x,z,floorY,yaw,pitch,altitude} = player;
@@ -1582,13 +1695,20 @@ function saveActiveJourney() {
 function restoreActiveJourney() {
   const pose = takeChallengeLocation(tabStorage,location.href,challengeGame.active,
     performance.getEntriesByType('navigation')[0]?.type);
-  if (!campus || district || !pose) return false;
+  if(!restorePose(pose))return false;
+  playChallenge(challenges.find(activity => activity.id === challengeGame.active.id),false,true);
+  return true;
+}
+function restorePose(pose){
+  if (!campus || district || !pose || !challengeGame.active) return false;
   const {x,z,floorY,yaw,pitch,heading,altitude,mode} = pose;
   const {minX,maxX,minZ,maxZ} = campus.bounds;
   if (x<minX || x>maxX || z<minZ || z>maxZ || crossesDistrict(false,x,z)) return false;
+  if(active)parkBeforeTravel();
   Object.assign(player,{x,z,yaw:heading,pitch,floorY,altitude});
   resetTraveler();
   flying = mode === 'fly' && challengeGame.flightUnlocked;
+  if (pose.rideId && !sharedRides.held) sharedRides.restore(pose.rideId,pose);
   const carried = sharedRides.held;
   riding = (mode === 'scooter' || mode === 'bike') && carried?.kind === mode && carried.id === pose.rideId;
   if (riding) rideType = mode;
@@ -1602,7 +1722,6 @@ function restoreActiveJourney() {
   eyeFloor = player.floorY;
   player.yaw = yaw;
   updateMode();
-  playChallenge(challenges.find(activity => activity.id === challengeGame.active.id));
   return true;
 }
 function nearbyExchange() {
@@ -1639,6 +1758,7 @@ function crossDistrict(){
     heading:flying?flight.state.yaw:traveler.motion.yaw,look:player.yaw,pitch:player.pitch,
     speed:flying?flight.state.speed:traveler.motion.speed,eye:flying?flight.state.y:player.floorY};
   for(const [key,value] of Object.entries(pose))next.searchParams.set(key,typeof value==='number'?value.toFixed(4):value);
+  if(atQuarry && classRun)next.searchParams.set('classRun','1');
   if(trailDestination)next.searchParams.set('trail',trailDestination);
   if(riding && sharedRides.held)next.searchParams.set('ride',sharedRides.held.id);
   audio.setPaused(true);
@@ -1661,6 +1781,7 @@ function resumeCrossing(){
   if(riding)traveler.motion.speed=Math.max(-2,Math.min(27,speed));
   player.yaw=lookYaw;player.pitch=pitch;
   if(['campus','quarry'].includes(q.get('trail')))setTrailDestination(q.get('trail'));
+  if(!atQuarry && q.get('classRun')==='1')playChallenge(challenges.find(c=>c.id==='late-for-class'),true);
   const arrived = new URL(location.href);
   arrived.search = atQuarry ? '?view=quarry-trail' : '?view=walk';
   try { history.replaceState(history.state,'',arrived); } catch {}
@@ -1668,6 +1789,7 @@ function resumeCrossing(){
 }
 function setTrailDestination(destination){
   guided=null;trailDestination=destination;
+  get('quarry-race').hidden=true;updateResume();
   get('active-route').hidden=false;
   get('route-title').textContent=destination==='quarry'?'Quarry Trail via Henley Bridge':'UT campus via Henley Bridge';
 }
@@ -1693,6 +1815,13 @@ function startRegionalRoute(){
   if(wasFlying)flight.launch(player,{yaw:player.yaw,y:campus.flightFloor(player.x,player.z)+15,speed});
   setTrailDestination(direction);refreshHud();refreshMaps();renderFrame();canvas.focus({preventScroll:true});
 }
+get('quarry-race').addEventListener('click',()=>{
+  if(!atQuarry)return;
+  setTrailDestination('campus');classRun=true;
+  get('route-title').textContent='Late for Class · Ride out via Cherokee Trail';
+  announce('Head north on Cherokee Trail to start the clock');
+  canvas.focus({preventScroll:true});
+});
 get('district-travel').addEventListener('click',event=>{
   if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
     pauseChallenge();
@@ -1702,7 +1831,8 @@ get('district-travel').addEventListener('click',event=>{
 get('map-regional-route').addEventListener('click',startRegionalRoute);
 
 function stopGuidedWalk() {
-  guided=null;trailDestination=null;
+  guided=null;trailDestination=null;classRun=false;
+  get('quarry-race').hidden=!district;updateResume();
   get('active-route').hidden=true;
 }
 function arriveAtRouteStart(points) {
@@ -1721,6 +1851,7 @@ function startGuidedWalk(destination='ayres') {
   flying=riding=false;
   updateMode();
   guided=walks[destination];
+  updateResume();
   arriveAtRouteStart(guided.points);
   selected=destination;
   get('route-title').textContent=guided.title;
@@ -1805,6 +1936,10 @@ function visitBuilding(id, entrance) {
     get('building-select').value = '';
     return;
   }
+  if(id==='w155024557'&&!district&&campus){
+    arriveAtBuilding({x:78,z:-24,lookX:82,lookZ:-20,pitch:.04},'McClung Tower · Try the Sky Deck lift');
+    return;
+  }
   if(id==='neyland-west'&&!district&&campus){
     const [x,z]=westTowerPoint(-14),[lookX,lookZ]=westTowerPoint(4);
     arriveAtBuilding({x,z,lookX,lookZ,pitch:.07},'Neyland Stadium · West entrance');
@@ -1863,6 +1998,9 @@ get('download-data').addEventListener('click', () => {
 });
 
 get('map-stadium-flight').addEventListener('click',flyOverDestination);
+get('explore-button').addEventListener('click',()=>{start();announce(touchQuery.matches?'Push the stick to walk · Tap a ride nearby':'WASD or arrows to walk · E to interact');});
+get('resume-errand').addEventListener('click',()=>playChallenge(challenges.find(c=>c.id===challengeGame.active?.id)));
+get('skip-story').addEventListener('click',()=>story.skip());
 get('play-button').addEventListener('click', () => play());
 get('keep-exploring').addEventListener('click', () => {
   dismissDelivery();
@@ -2021,7 +2159,11 @@ function rollInFlight() {
 }
 get('fly-roll').addEventListener('click',rollInFlight);
 function inspectNearby(ride = promptedRide) {
-  if (delivery?.animating) return;
+  if (delivery?.animating || story.showing) return;
+  if(!riding && !flying && (extras?.onBus || extras?.playing || hideaways?.inside || (!nearbyExchange()&&!nearbyPostcard())) &&
+     (hideaways?.inside ? hideaways.interact() : extras?.interact() || hideaways?.interact())){
+    refreshHud();refreshMaps();canvas.focus({preventScroll:true});return;
+  }
   if (ride) {
     setTravelMode(ride.kind,{target:ride});
     return;
@@ -2075,7 +2217,8 @@ for (const dialog of document.querySelectorAll('dialog')) {
 window.addEventListener('keydown', (event) => {
   if (get('app').inert || event.altKey || event.ctrlKey || event.metaKey) return;
   if (story.showing && !document.querySelector('dialog[open]')) {
-    if (['KeyE','Enter','NumpadEnter','Space'].includes(event.code) && !event.repeat) story.advance();
+    if(event.code==='Escape') story.skip();
+    else if (['KeyE','Enter','NumpadEnter','Space'].includes(event.code) && !event.repeat) story.advance();
     if (event.code !== 'Tab') event.preventDefault();
     return;
   }
@@ -2115,8 +2258,12 @@ window.addEventListener('keydown', (event) => {
     event.preventDefault();
     return;
   }
-  if (event.code === 'KeyE' && (!inspectButton.hidden || riding)) {
-    if (!event.repeat) inspectNearby();
+  if (event.code === 'KeyE') {
+    if (!event.repeat) {
+      // A doorway or passing rider can come into reach between HUD updates.
+      refreshHud();
+      if (!inspectButton.hidden || riding) inspectNearby();
+    }
     event.preventDefault();
   } else if (event.code === 'KeyF' && !event.repeat) {
     setTravelMode(flying ? 'walk' : 'fly');
@@ -2136,6 +2283,7 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 function releaseControls() {
+  styleRun?.release();
   keys.clear();
   look.release();
   clearStick();
@@ -2146,10 +2294,10 @@ window.addEventListener('blur', () => {flightPaused=true; releaseControls();});
 window.addEventListener('focus', () => {flightPaused=false;});
 document.addEventListener('visibilitychange', () => {
   lastChallengeTick = undefined;
-  if (document.hidden) { saveActiveJourney(); releaseControls(); }
+  if (document.hidden) { student?.persist(); saveActiveJourney(); releaseControls(); }
   syncSoundPause();
 });
-window.addEventListener('pagehide', () => { saveActiveJourney(); audio.setPaused(true); });
+window.addEventListener('pagehide', () => { student?.persist(); saveActiveJourney(); audio.setPaused(true); });
 window.addEventListener('pageshow', event => {
   if (event.persisted) {
     // The other district may have parked this ride while this scene was frozen.
@@ -2231,6 +2379,7 @@ export async function startGame(showStage) {
   else if(campus && initialView==='neyland-west')visitBuilding('neyland-west');
   else if(campus && ['hodges','seal','tailgate'].includes(initialView))jumpTo(initialView);
   else if(campus && initialView==='bus')visitBuilding('union-bus');
+  else if(campus && initialView==='mcclung')visitBuilding('w155024557');
   else if(campus && initialView==='hper')visitBuilding(hperId);
   else if(campus && initialView==='union-plaza')arriveAtBuilding(
     {x:119.59,z:-272.65,lookX:131.3,lookZ:-303.7,pitch:.035},'Student Union · 21st Mortgage Plaza');
@@ -2245,7 +2394,10 @@ export async function startGame(showStage) {
     start(false);
     canvas.focus({preventScroll:true});
   }
-  else if(campus && initialView==='walk')start();
+  else if(campus && initialView==='walk'){
+    start();
+    if (challengeGame.active)announce('Your errand is saved. Tap Resume to keep going.');
+  }
   else if(campus && ['fly','bike','scooter','haslam-terrace'].includes(initialView)){
     const atHaslam = initialView==='haslam-terrace';
     // Face the open stretch of terrace beside the bridge lamp pylon.

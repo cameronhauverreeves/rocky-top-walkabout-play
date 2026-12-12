@@ -270,11 +270,12 @@ export function createCrockett(T) {
   }
   let walkPhase=0,effort=0,lastRide=false;
   const clamp=T.MathUtils.clamp;
-  function scooterPose(speed,steering,bank,load,time){
+  function scooterPose(speed,steering,bank,load,time,tricks){
     const cruise=clamp(Math.abs(speed)/15.6464,0,1);
-    const crouch=.045*cruise+.030*Math.max(0,-load);
+    const lift=tricks?.wheelie||0;
+    const crouch=.045*cruise+.030*Math.max(0,-load)+.1*(tricks?.suspension||0)+.065*lift+.065*clamp((tricks?.airTime||0)*5,0,1);
     const hipY=scooterDeckY+.882-crouch,hipZ=.066-.040*load;
-    const lean=-.095-.115*cruise-.09*load;
+    const lean=-.095-.115*cruise-.09*load-.32*lift;
     body.bone.position.set(.018-.022*bank,hipY,hipZ);
     body.bone.rotation.set(lean,-.105,bank*.08);
     body.bone.updateMatrix();
@@ -297,10 +298,10 @@ export function createCrockett(T) {
       bend(pa,pc,arm.upper,arm.lower,.30,.27,.284,.255,s*.55,1);
     }
   }
-  function update({dt=0,speed=0,moving=false,riding=false,scooting=false,driveLoad=0,phase=0,cadence=0,steering=0,bank=0,time=0}={},heightUnderBoot){
+  function update({dt=0,speed=0,moving=false,riding=false,scooting=false,driveLoad=0,phase=0,cadence=0,steering=0,bank=0,time=0,tricks}={},heightUnderBoot){
     if(scooting){
       lastRide=true;effort=walkPhase=0;
-      scooterPose(speed,steering,bank,driveLoad,time);
+      scooterPose(speed,steering,bank,driveLoad,time,tricks);
       return;
     }
     dt=Math.min(.1,Math.max(0,dt));
@@ -317,7 +318,7 @@ export function createCrockett(T) {
     const idle=Math.sin(time*2.45)*.003*(1-effort);
     const hipY=riding ? 1.074+.006*Math.cos(2*phase)*effort : .933+.017*effort*bounce+.028*run*effort+idle;
     const hipZ=riding ? .216 : 0;
-    const lean=riding ? -.585 : -.048*effort-.098*run*effort;
+    const lean=riding ? -.585-.23*(tricks?.wheelie||0)-.10*(tricks?.suspension||0) : -.048*effort-.098*run*effort;
     body.bone.position.set(riding ? .008*Math.sin(phase)*effort : -.018*gait*effort,hipY,hipZ);
     body.bone.rotation.set(lean,riding?.012*Math.sin(phase)*effort:.06*gait*effort,
       riding ? -.024*Math.sin(phase)*effort : .022*gait*effort);

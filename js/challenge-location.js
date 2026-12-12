@@ -45,3 +45,22 @@ export function takeChallengeLocation(storage, href, active, navigationType) {
   } catch { /* Invalid or unavailable session data falls back to a normal arrival. */ }
   return null;
 }
+
+// Unlike a tab reload, Continue can happen tomorrow in another tab. A bookmark
+// only applies to this errand and step. A different step must start in place.
+const bookmarkKey=id=>'rocky-top-walkabout:continue:v1:'+id;
+export function clearBookmark(storage,id){
+  try {storage?.removeItem(bookmarkKey(id));}catch{}
+}
+export function writeBookmark(storage,active,pose) {
+  if(!active || !validPose(pose))return;
+  try {storage?.setItem(bookmarkKey(active.id),JSON.stringify({id:active.id,step:active.step,pose}));}catch{}
+}
+export function readBookmark(storage,active) {
+  if(!active)return null;
+  try {
+    const saved=JSON.parse(storage?.getItem(bookmarkKey(active.id)));
+    if(saved?.id===active.id && saved.step===active.step && validPose(saved.pose))return saved.pose;
+  }catch{}
+  return null;
+}

@@ -51,6 +51,7 @@ export function createStoryBox(root) {
     next.hidden = shown < line.length;
   }
   root.addEventListener('click', advance);
-  return { open, advance, update, get showing() { return !root.hidden; },
+  function cancel() { done = null; close(); }
+  return { open, advance, update, skip:close, cancel, get showing() { return !root.hidden; },
     get line() { return lines[index]; } };
 }

@@ -421,5 +421,25 @@ export function createCampusAudio({quarry=false}={}) {
     one('joint',gain,point,now,kind==='bus'?.62:1.32,master,0,kind==='bus'?'Bus doors':'Facilities cart ladder');
     one('joint',gain*.53,point,now+(kind==='bus'?.19:.085),kind==='bus'?.78:1.08);
   }
-  return {unlock,setPaused,setMuted,setVolume,update,rideBoost,crash,streetSound,cue:()=>silent()||!volume?'':cueText};
+  // A soft mallet pair pitched up with each link in a trick combo. These
+  // short notes go through the same mute, pause and gain bus as the world.
+  let lastNote=-1;
+  function styleNote(multiplier=1){
+    if(!activated||silent()||!volume||context?.state!=='running')return;
+    const now=context.currentTime;
+    if(now-lastNote<.12)return;
+    lastNote=now;
+    const root=294*[1,1.125,1.25,1.5,1.667][limit(Math.floor(multiplier)-1,0,4)];
+    for(const [delay,pitch,strength] of [[0,1,.071],[.053,1.5,.038],[.06,2,.012]]){
+      const note=context.createOscillator(),fader=context.createGain(),start=now+delay;
+      note.frequency.value=root*pitch;
+      fader.gain.setValueAtTime(0,start);
+      fader.gain.linearRampToValueAtTime(strength,start+.011);
+      fader.gain.exponentialRampToValueAtTime(.0001,start+.29);
+      note.connect(fader);fader.connect(master);shots.add(note);
+      note.onended=()=>{shots.delete(note);note.disconnect();fader.disconnect();};
+      note.start(start);note.stop(start+.3);
+    }
+  }
+  return {unlock,setPaused,setMuted,setVolume,update,rideBoost,styleNote,crash,streetSound,cue:()=>silent()||!volume?'':cueText};
 }

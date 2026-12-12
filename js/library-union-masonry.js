@@ -16,10 +16,17 @@ export function architectureMaterials(THREE) {
     material.onBeforeCompile=shader=>{
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 ray = inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-        float sky = smoothstep(.075,.22,ray.y);
+        // Two distinct ridges in the reflected horizon, keyed to the
+        // reflection direction so they slide together across mullions.
+        float ridge = .087 + .025*sin(17.*ray.x+9.*ray.z)+.016*sin(37.*ray.z-23.*ray.x);
+        float sky = smoothstep(ridge,ridge+.032,ray.y);
         vec3 daylight = mix(vec3(.035,.086,.092),vec3(.225,.375,.378),sky);
         float grazing = pow(1.-abs(dot(normalize(vViewPosition),normal)),3.);
-        outgoingLight = mix(outgoingLight,daylight,.30+grazing*.41);
+        float nearRidge=smoothstep(.027,.054,ray.y+.022*sin(41.*ray.x+30.*ray.z));
+        daylight += vec3(.017,.047,.039)*nearRidge*(1.-sky);
+        float inside=smoothstep(.045,.16,diffuseColor.r-diffuseColor.b);
+        outgoingLight += inside*vec3(.24,.127,.044);
+        outgoingLight = mix(outgoingLight,daylight,(.32+grazing*.41)*(1.-.36*inside));
         #include <opaque_fragment>
       `);
     };
