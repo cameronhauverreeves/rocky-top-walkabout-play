@@ -35,7 +35,7 @@
   }
   #area-label {display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
   .app:has(:is(#intro,#story-box):not([hidden])) .location-label,
-  .stage:has(#story-box:not([hidden])) :is(.flight-pad,.trick-pad,.guide-tip) {display:none}
+  .stage:has(#story-box:not([hidden])) :is(.flight-pad,.trick-pad,#jump-button,.guide-tip) {display:none}
 
   /* Reserve both bottom corners. Keep the controls fixed when prompts change. */
   .stage .scene-bottom {
@@ -79,6 +79,17 @@
   #stage :is(.ride-brake,#fly-roll):not(.held,:active) {color:#ffbd71}
   #stage :is(.trick-pad,.flight-pad) button:is(.held,:active) {
     color:#15332f;background:var(--accent);box-shadow:inset 0 2px 3px #713e1b55;
+  }
+  #jump-button {
+    position:absolute;right:calc(var(--right) + 4px);bottom:var(--pad-bottom);
+    display:flex;align-items:center;justify-content:center;gap:5px;
+    width:min(110px,var(--actions));min-height:56px;touch-action:none;
+    border:1px solid #ffb45b;border-radius:16px;box-shadow:0 3px #162d29a6;
+    background:#193b37ed;color:#ffbd71;font:750 16px/1 system-ui,sans-serif;
+  }
+  #jump-button:active {color:#15332f;background:var(--accent);box-shadow:inset 0 2px 3px #713e1b55}
+  .stage:has(#jump-button:not([hidden])) #inspect-button {
+    bottom:calc(var(--pad-bottom) + 66px);max-width:var(--actions);padding-inline:6px;
   }
   #inspect-button {
     right:calc(var(--right) + 4px);bottom:calc(var(--pad-bottom) + 12px);
@@ -163,10 +174,12 @@
     max-width:calc(100% - 2 * var(--actions) - var(--left) - var(--right) - 20px);
     width:max-content;min-height:44px;
   }
+  #jump-button {min-height:48px}
   #stage:not(:has(.trick-pad:not([hidden]))) #inspect-button {
     left:auto;right:calc(var(--right) + 4px);bottom:var(--pad-bottom);transform:none;
     max-width:var(--actions);padding:8px 5px;
   }
+  #stage:has(#jump-button:not([hidden])) #inspect-button {bottom:calc(var(--pad-bottom) + 56px)}
   #activity-overlays {
     --rail:var(--map);top:5px;max-width:min(35%,268px);gap:3px;
     --middle:calc(100vw - var(--left) - 100% - var(--rail) - var(--right) - 20px);

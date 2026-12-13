@@ -113,6 +113,10 @@
       </aside>
 
       <div class="touch-move" id="touch-move" aria-label="Walk and turn with the stick" hidden><span></span></div>
+      <button type="button" id="jump-button" aria-keyshortcuts="Space J" hidden>
+        <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"><path d="M12 15V3m-6 6 6-6 6 6M5 20h14"/></svg>
+        Jump
+      </button>
       <div class="flight-pad" id="altitude-controls" role="group" aria-label="Flight controls" hidden>
         <button id="fly-up" type="button" aria-label="Climb">Climb</button>
         <button id="fly-down" type="button" aria-label="Dive">Dive</button>
@@ -167,6 +171,7 @@
         <span><kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> <i class="key-or">or</i> <kbd>WASD</kbd> <b id="travel-hint">Walk &amp; turn</b></span>
         <span id="look-hint" hidden></span>
         <span><kbd id="pace-hint-key">⇧</kbd> <b id="shift-hint">Run</b></span>
+        <span id="jump-hint" hidden><kbd>Space</kbd> <b>Jump</b></span>
         <span><kbd id="action-hint-key">E</kbd> <b id="action-hint">Interact</b></span>
         <span id="flight-hint" hidden><kbd>Space</kbd> <b>Climb</b> <kbd>Q</kbd> <b>Dive</b> <kbd>F</kbd> <b>Land</b></span>
       </div>
@@ -284,6 +289,7 @@
     <dl class="control-list keyboard-guide">
       <div><dt>Walk</dt><dd><kbd>↑</kbd> walks forward and <kbd>↓</kbd> backs up. <kbd>←</kbd> and <kbd>→</kbd> turn Davy, even while standing still. WASD works the same way.</dd></div>
       <div><dt>Run</dt><dd>Hold <kbd>Shift</kbd> while walking for extra speed.</dd></div>
+      <div><dt>Jump</dt><dd>Press <kbd>Space</kbd> or <kbd>J</kbd> on foot. Run for a longer jump and steer in the air to line up your landing.</dd></div>
       <div><dt>Bike / scooter</dt><dd>Walk up to a parked bike or scooter and press <kbd>E</kbd> to ride it. Beside a student riding one, press <kbd>E</kbd> when the prompt says Steal. Use Find a ride to see the closest one on the map. Select Get off to park. <kbd>↑</kbd> accelerates, <kbd>←</kbd> / <kbd>→</kbd> steer, and <kbd>↓</kbd> or <kbd>Space</kbd> brakes. From a stop, press <kbd>↓</kbd> again to back up. Ride across orange chevrons for a speed boost.</dd></div>
       <div><dt>Tricks</dt><dd>On a ride, tap <kbd>J</kbd> to hop, hold for a wheelie, or hold <kbd>K</kbd> while turning to drift. Chain tricks and boosts to multiply your score.</dd></div>
       <div><dt>Rewards</dt><dd>Collect golden Ts and chase records. Click ★ to change gear, share your report card or save a postcard of your view.</dd></div>
@@ -292,6 +298,7 @@
     </dl>
     <dl class="control-list touch-guide">
       <div><dt>Walk</dt><dd>Push up gently to walk or all the way to sprint. Pull down to back up. Push left or right to turn.</dd></div>
+      <div><dt>Jump</dt><dd>Tap Jump with your other thumb. Push the stick fully forward for a running jump and steer as you land.</dd></div>
       <div><dt>Travel mode</dt><dd>Tap the ride prompt next to a parked bike or scooter. To take a passing student’s ride, tap the steal prompt beside them. Tap Get off to leave it there. Find a ride shows the nearest one on the map.</dd></div>
       <div><dt>Ride</dt><dd>Push forward to accelerate, all the way to sprint on a bike. Steer sideways. Hold Brake to stop or pull back on the stick. To back up, let go at a stop and pull back again. Ride across orange chevrons for a boost.</dd></div>
       <div><dt>Tricks</dt><dd>Tap Hop, hold it to wheelie, or steer while holding Drift. Chain tricks and boosts for points. Tap ★ for outfits, souvenirs, your report card and postcards.</dd></div>

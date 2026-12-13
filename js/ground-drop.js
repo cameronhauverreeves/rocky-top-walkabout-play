@@ -11,15 +11,16 @@ export function startDrop(player) {
   if (player.fallSpeed == null) player.fallSpeed = 0;
 }
 
-export function advanceDrop(player,campus,dt) {
+export function advanceDrop(player,campus,dt,acceleration=gravity) {
   if (player.fallSpeed == null || dt <= 0) return;
   const support = supportBelow(campus,player.x,player.z,player.floorY);
-  const nextY = player.floorY - (player.fallSpeed + .5 * gravity * dt) * dt;
+  const nextY = player.floorY - (player.fallSpeed + .5 * acceleration * dt) * dt;
   if (support !== undefined && nextY <= support) {
     player.floorY = support;
     player.fallSpeed = null;
   } else {
     player.floorY = nextY;
-    player.fallSpeed += gravity * dt;
+    player.fallSpeed += acceleration * dt;
   }
+  return support;
 }

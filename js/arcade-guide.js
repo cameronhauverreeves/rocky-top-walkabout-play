@@ -32,7 +32,7 @@ export function arcadeGuide(challenge, run, riding, touch, occupied) {
       guide.kind=heat>.6?'danger':heat>0?'warm':'cool';
       guide.hint=heat>0 ? 'Heat '+Math.ceil(heat*100)+'% · '+(run.cooling?'Cooling down':'Get off grass!') :
         run.singed ? 'Cool again · Finish this leg' :
-        (riding ? (touch?'Hop':'J')+' over grass' : 'Avoid grass')+' · Clean −2s';
+        (riding ? (touch?'Hop':'J') : (touch?'Jump':'Space'))+' over grass · Clean −2s';
     }
   } else if (id==='seal-curse') {
     if (!curse) guide.hint=(riding?'Keep riding':sprint)+' · Outrun the exams';

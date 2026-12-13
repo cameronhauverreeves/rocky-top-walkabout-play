@@ -298,7 +298,7 @@ export function createCrockett(T) {
       bend(pa,pc,arm.upper,arm.lower,.30,.27,.284,.255,s*.55,1);
     }
   }
-  function update({dt=0,speed=0,moving=false,riding=false,scooting=false,driveLoad=0,phase=0,cadence=0,steering=0,bank=0,time=0,tricks,stairFlow=0}={},heightUnderBoot){
+  function update({dt=0,speed=0,moving=false,riding=false,scooting=false,driveLoad=0,phase=0,cadence=0,steering=0,bank=0,time=0,tricks,stairFlow=0,jump}={},heightUnderBoot){
     if(scooting){
       lastRide=true;effort=walkPhase=0;
       scooterPose(speed,steering,bank,driveLoad,time,tricks,stairFlow);
@@ -315,12 +315,17 @@ export function createCrockett(T) {
     const stride=.335+.115*run, stance=.52-.19*run;
     if(!riding && moving)walkPhase=(walkPhase+dt*speed*Math.PI*stance/stride+2*Math.PI)%(2*Math.PI);
     const gait=Math.cos(walkPhase),bounce=-Math.cos(walkPhase*2);
+    // Swing one knee up against the opposite arm. Extend the boots based
+    // on distance to the actual landing, including stairs and lower lawns.
+    const air=jump?.jumping ? T.MathUtils.smoothstep(jump.age,0,.15)*T.MathUtils.smoothstep(jump.clearance,0,.48) : 0;
+    const tuck=air ? air*(1-.82*T.MathUtils.smoothstep(jump.age,.31,.76)) : 0;
+    const land=jump?.landing ? Math.sin(Math.PI*jump.landing/.2) : 0;
     const idle=Math.sin(time*2.45)*.003*(1-effort);
-    const hipY=riding ? 1.074+.006*Math.cos(2*phase)*effort : .933+.017*effort*bounce+.028*run*effort+idle;
+    const hipY=riding ? 1.074+.006*Math.cos(2*phase)*effort : .933+.017*effort*bounce+.028*run*effort+idle-.048*tuck-.106*land;
     const hipZ=riding ? .216 : 0;
-    const lean=riding ? -.585-.23*(tricks?.wheelie||0)-.10*(tricks?.suspension||0) : -.048*effort-.098*run*effort;
+    const lean=riding ? -.585-.23*(tricks?.wheelie||0)-.10*(tricks?.suspension||0) : -.048*effort-.098*run*effort-.14*tuck-.19*land;
     body.bone.position.set(riding ? .008*Math.sin(phase)*effort : -.018*gait*effort,hipY,hipZ);
-    body.bone.rotation.set(lean,riding?.012*Math.sin(phase)*effort:.06*gait*effort,
+    body.bone.rotation.set(lean,riding?.012*Math.sin(phase)*effort:.06*gait*effort+.16*tuck,
       riding ? -.024*Math.sin(phase)*effort : .022*gait*effort);
     body.bone.updateMatrix();
     if(riding){
@@ -330,7 +335,7 @@ export function createCrockett(T) {
     } else {
       head.bone.rotation.set(-lean*.82+.016*Math.sin(time*2.4),-.06*Math.sin(walkPhase)*effort+.055*Math.sin(time*.69)*(1-effort),-.022*gait*effort);
     }
-    tail.bone.rotation.set(.042*Math.cos(time*2.4)+.085*Math.cos(walkPhase*2)*effort+.075*run,.025*Math.sin(time),.046*Math.sin(time*1.6)+.105*gait*effort);
+    tail.bone.rotation.set(.042*Math.cos(time*2.4)+.085*Math.cos(walkPhase*2)*effort+.075*run-.52*tuck-.24*land,.025*Math.sin(time),.046*Math.sin(time*1.6)+.105*gait*effort);
     for(const {s,arm,leg} of limbs){
       const paw=leg.boot,step=gait*s;
       if(riding){
@@ -354,6 +359,10 @@ export function createCrockett(T) {
         paw.rotation.set(pitch,yaw,0);
         const support=Math.max(heel+Math.sin(pitch)*.043,toe-Math.sin(pitch)*.128);
         paw.position.set(x,support+.003+lift*(.13+.16*run),z);
+        if (tuck) {
+          paw.position.lerp(pb.set(s*.14,s<0?.39:.25,s<0?-.21:.38),tuck);
+          paw.rotation.x-=(s<0?.14:.68)*tuck;
+        }
       }
       pa.set(s*.091,-.004,0).applyMatrix4(body.bone.matrix);
       pb.set(0,.106,0).applyQuaternion(paw.quaternion).add(paw.position);
@@ -368,9 +377,15 @@ export function createCrockett(T) {
         arm.hand.rotation.set(.05-.40*step*effort,0,-s*.11);
         arm.hand.position.set(s*.217,hipY-.188+.15*run*effort+.051*Math.abs(step)*effort,
           .002+.22*step*effort+.12*step*run*effort-.13*run*effort);
+        if (air) {
+          // Punch one fist up on takeoff, then spread both arms for balance.
+          arm.hand.position.lerp(pb.set(pa.x+s*(.44-.20*tuck),
+            pa.y-.34+(s>0?.65:.04)*tuck, pa.z+(s>0?-.32:.43)*tuck),air);
+          arm.hand.rotation.x+=(s>0?2.3:-.48)*tuck;
+        }
         pc.set(0,.045,0).applyQuaternion(arm.hand.quaternion).add(arm.hand.position);
       }
-      bend(pa,pc,arm.upper,arm.lower,.334,.30,.284,.255,s*.24,1);
+      bend(pa,pc,arm.upper,arm.lower,.334,.30,.284,.255,s*(.24+.42*air),s>0?1-2*tuck:1);
     }
   }
   const down=v(0,-1,0);

@@ -53,7 +53,8 @@ import { mobileResolution } from './mobile-render.js';
 import { bindTouchStick } from './touch-stick.js';
 import { createLookControls } from './look-controls.js';
 import { createFlight, crashSpeed, findLanding } from './flight-physics.js';
-import { advanceDrop, startDrop } from './ground-drop.js';
+import { createWalkPhysics } from './walk-physics.js';
+import { startDrop } from './ground-drop.js';
 import { wallSlide } from './ground-contact.js';
 import { hperId, hperPoint } from './hper.js';
 import { ROBINSON_ID } from './robinson-layout.js';
@@ -72,6 +73,7 @@ const mapDialog = get('map-dialog');
 const guideDialog = get('guide-dialog');
 const helpDialog = get('help-dialog');
 const intro = get('intro');
+const jumpButton = get('jump-button');
 const inspectButton = get('inspect-button');
 const joystick = get('touch-move');
 const touchQuery = matchMedia('(pointer: coarse)');
@@ -80,7 +82,7 @@ const mobile = touchQuery.matches;
 const resolution = mobile ? mobileResolution() : null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const player = { x: 0, z: 30, yaw: 0, pitch: 0.02, altitude: 0, fallSpeed: null };
-let walkAirX = 0, walkAirZ = 0;
+const walking = createWalkPhysics(player);
 const movementKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight', 'Space', 'KeyQ']);
 const keys = new Set();
 const stick = { x: 0, z: 0, id: null };
@@ -377,6 +379,7 @@ async function initializeWorld(showStage) {
       award:event=>styleRun.award(event.id,event.label,event.points)});
     followCamera = createFollowCamera(THREE, scene, camera);
     traveler = createTraveler(THREE, scene, campus, followCamera.groundContactY);
+    traveler.motion.jump = walking;
     guideArrows = createGuideArrows(THREE, scene, (x,z,y) => campus.surfaceHeight(x,z,y), {clear:district ? [] : rideBoostPads});
     if (!district) {
       goalBeacon = createGoalBeacon(THREE, scene);
@@ -509,7 +512,7 @@ function resetTraveler() {
   encounters.reset();
   fx?.clear();
   player.fallSpeed = null;
-  walkAirX = walkAirZ = 0;
+  walking.reset();
   traveler.reset(player.yaw);
   followCamera.reset();
   orbitHold = 0;
@@ -532,8 +535,11 @@ const restPitch=.06;
 function renderFrame(dt = 0) {
   // Let the rider rise in frame on a hop while keeping the landing visible.
   const lift = riding && !reducedMotion.matches ? traveler.motion.tricks?.liftHeight || 0 : 0;
-  const ground = flying ? campus.groundHeight(player.x, player.z) : player.floorY - lift*.42;
-  if (!Number.isFinite(eyeFloor) || flying || player.fallSpeed != null || Math.abs(ground-eyeFloor)>1.2) eyeFloor=ground;
+  // Keep the landing in frame. The camera follows only part of a jump,
+  // but still tracks a longer fall if Davy sails off a terrace.
+  const jumpLift = walking.lift * (reducedMotion.matches ? .9 : .58);
+  const ground = flying ? campus.groundHeight(player.x, player.z) : player.floorY - lift*.42 - jumpLift;
+  if (!Number.isFinite(eyeFloor) || flying || (player.fallSpeed != null && !walking.jumping) || Math.abs(ground-eyeFloor)>1.2) eyeFloor=ground;
   else eyeFloor += (ground-eyeFloor) * (1-Math.exp(-dt*17));
   const y = eyeFloor + 1.72 + player.altitude;
   skyDome.position.set(player.x, y, player.z);
@@ -838,26 +844,7 @@ function walkStep(x, z, slide = false) {
     const along=slide && wallSlide(x,z,x-player.x,z-player.z,walkClear);
     return along ? walkStep(player.x+along.dx,player.z+along.dz) : false;
   }
-  const nextFloor = campus.surfaceHeight(x, z, player.floorY);
-  const rise=nextFloor-player.floorY;
-  if (!Number.isFinite(rise)) return false;
-  if (player.fallSpeed != null) {
-    // A bank can meet our feet between two gravity steps. A higher face
-    // still stops horizontal movement and leaves us free to fall beside it.
-    if (rise > .10) return false;
-    if (rise >= 0) {
-      player.floorY = nextFloor;
-      player.fallSpeed = null;
-    }
-  } else if (rise < -.36) {
-    startDrop(player);
-  } else {
-    if (rise>.46 && !campus.crossesPavingJoin?.(player.x,player.z,player.floorY,x,z,nextFloor)) return false;
-    player.floorY = nextFloor;
-  }
-  player.x = x;
-  player.z = z;
-  return true;
+  return walking.step(campus,x,z);
 }
 
 function updatePlayer(dt) {
@@ -926,10 +913,6 @@ function updatePlayer(dt) {
     player.yaw += turn;
     player.yaw += angleDifference(player.yaw,traveler.motion.yaw) * -Math.expm1(-8*dt);
   }
-  if (!dt || (!forward && player.fallSpeed == null)) {
-    traveler.walk(0,0,dt);
-    return;
-  }
   // Keep the inner stick for lining up doors and pickups. A full push
   // must outrun the exams even on devices with no Shift key.
   const sprint = run ? 1 : THREE.MathUtils.smoothstep(-stick.z, .65, .92);
@@ -937,29 +920,10 @@ function updatePlayer(dt) {
   const midYaw = traveler.motion.yaw - turn * .5;
   const vx = -Math.sin(midYaw) * forward * speed;
   const vz = -Math.cos(midYaw) * forward * speed;
-  const steps = Math.max(1,Math.ceil(dt * Math.max(60,Math.hypot(walkAirX,walkAirZ)/.13)));
-  const h = dt / steps;
   const oldX = player.x, oldZ = player.z;
-  for (let index = 0; index < steps; index++) {
-    const dropping = player.fallSpeed != null;
-    const dx = (dropping ? walkAirX : vx) * h;
-    const dz = (dropping ? walkAirZ : vz) * h;
-    const fromX = player.x, fromZ = player.z;
-    const toX = fromX + dx, toZ = fromZ + dz;
-    if(!walkStep(toX,toZ,true) && dx && dz){
-      // Keep the axis fallback for interior rooms and abrupt terrain changes.
-      walkStep(toX,player.z);
-      walkStep(player.x,toZ);
-    }
-    if (player.fallSpeed != null) {
-      walkAirX = (player.x-fromX)/h;
-      walkAirZ = (player.z-fromZ)/h;
-      advanceDrop(player,campus,h);
-    }
-  }
+  walking.move(hideaways?.inside ? hideaways : campus,dt,vx,vz,walkStep);
   traveler.walk(player.x-oldX, player.z-oldZ, dt);
   if (player.fallSpeed != null) traveler.motion.moving = false;
-  else walkAirX = walkAirZ = 0;
 }
 
 function start(focus = true) {
@@ -1092,13 +1056,13 @@ function setTravelMode(mode, {heldId, target} = {}) {
   if (player.fallSpeed != null) {
     if (riding) {
       carriedSpeed = traveler.motion.speed;
-      walkAirX = -Math.sin(heading)*carriedSpeed;
-      walkAirZ = -Math.cos(heading)*carriedSpeed;
+      walking.vx = -Math.sin(heading)*carriedSpeed;
+      walking.vz = -Math.cos(heading)*carriedSpeed;
     } else {
-      const speed = Math.hypot(walkAirX,walkAirZ);
-      const backing = walkAirX*Math.sin(heading)+walkAirZ*Math.cos(heading)>0;
+      const speed = Math.hypot(walking.vx,walking.vz);
+      const backing = walking.vx*Math.sin(heading)+walking.vz*Math.cos(heading)>0;
       carriedSpeed = backing ? -speed : speed;
-      if (speed > .001) heading = Math.atan2(-walkAirX,-walkAirZ) + (backing ? Math.PI : 0);
+      if (speed > .001) heading = Math.atan2(-walking.vx,-walking.vz) + (backing ? Math.PI : 0);
     }
   }
   if (flying && mode !== 'fly') {
@@ -1152,6 +1116,7 @@ function updateTravelAction(){
 }
 function updateMode() {
   styleRun?.release();
+  if (riding || flying) walking.reset();
   get('view-controls').classList.remove('ride-boosted');
   clearFlightLift();
   get('view-controls').dataset.mode = travelMode();
@@ -1385,7 +1350,13 @@ let mapLookup;
 function canInteract() {
   return !flying && !traveler.recovering && player.fallSpeed == null && !story.showing && !delivery?.animating;
 }
+function onFoot() {
+  return active && !riding && !flying && !story.showing && !extras?.onBus && !delivery?.animating;
+}
 function refreshInteraction() {
+  const showJump = onFoot();
+  jumpButton.hidden = !showJump || !touchQuery.matches;
+  get('jump-hint').hidden = !showJump;
   let action = '', exchange;
   promptedRide = null;
   if (active && canInteract()) {
@@ -2542,11 +2513,15 @@ window.addEventListener('keydown', (event) => {
     const mode = event.code==='KeyV' ? 'scooter' : 'bike';
     setTravelMode(riding && rideType===mode ? 'walk' : mode);
     event.preventDefault();
+  } else if (!riding && !flying && (event.code === 'Space' || event.code === 'KeyJ')) {
+    if (event.code === 'Space' && event.target.closest('button, a')) return;
+    event.preventDefault();
+    if (!event.repeat) requestJump();
   } else if (movementKeys.has(event.code)) {
     // A held key must not reactivate the throttle after a dialog or a tab switch.
     if (event.repeat && !keys.has(event.code)) { event.preventDefault(); return; }
     if (delivery?.animating || extras?.onBus) return;
-    if (event.code === 'Space' && ((!flying && !riding) || event.target.closest('button, a'))) return;
+    if (event.code === 'Space' && event.target.closest('button, a')) return;
     event.preventDefault();
     // After using the toolbar or closing a menu, movement hands keyboard
     // focus back to the scene so Space brakes instead of reopening a panel.
@@ -2557,6 +2532,7 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => keys.delete(event.code));
 function releaseControls() {
+  walking.release();
   styleRun?.release();
   keys.clear();
   look.release();
@@ -2593,6 +2569,18 @@ window.addEventListener('pageshow', event => {
   } else syncSoundPause();
 });
 
+function requestJump() {
+  if (!onFoot() || traveler.recovering || windowBlurred || document.querySelector('dialog[open]')) return;
+  walking.press();
+}
+// Fire on touch-down, even when the other thumb is steering. Ignore the
+// synthetic click on release, but support keyboard and assistive activation.
+jumpButton.addEventListener('pointerdown',event=>{
+  if (event.button!==0) return;
+  event.preventDefault();
+  requestJump();
+});
+jumpButton.addEventListener('click',event=>{ if (!event.detail) requestJump(); });
 const clearStick = bindTouchStick(joystick, stick);
 for (const button of document.querySelectorAll(
   '.top-actions button, .view-controls button, #fly-roll, #minimap-button, #guide-toggle, ' +

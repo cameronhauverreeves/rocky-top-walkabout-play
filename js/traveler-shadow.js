@@ -107,7 +107,7 @@ export function createTravelerShadow(T, scene, root, person, bicycle, scooter) {
   return function update(visible,motion){
     if(!visible){origin.value.y=-10000;lastMode=undefined;return;}
     origin.value.copy(root.position);
-    if(motion.moving) settleUntil=motion.time+.28;
+    if(motion.moving || motion.jump?.jumping || motion.jump?.landing) settleUntil=motion.time+.28;
     const mode=motion.scooting?'scooter':motion.riding?'bike':'walk';
     if(lastMode===mode && motion.yaw===lastYaw && motion.time>settleUntil) return;
     if(lastMode===mode && motion.time<nextStamp) return;

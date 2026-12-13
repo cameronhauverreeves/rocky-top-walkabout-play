@@ -411,7 +411,11 @@ export function createTraveler(T, scene, campus, groundContactY) {
     const vehicle=scooting?scooter:riding?bicycle:null;
     const dropping=player.fallSpeed != null;
     const landed=lastDropping && !dropping;
-    shade.visible=!dropping;
+    // A small moving shadow gives the player a landing reference even
+    // when the sun is behind a building. Keep it on the supporting surface.
+    const clearance=motion.jump?.jumping ? motion.jump.clearance : 0;
+    shade.visible=!dropping || (clearance>0 && clearance<2);
+    shade.material.opacity=1-clamp(clearance*.5,0,1);
     const rollingDown=scooting && !dropping && motion.stairFlow>0;
     const rollDistance=rollingDown && lastX!==undefined ? Math.hypot(player.x-lastX,player.z-lastZ) : 0;
     const repositioned=lastX===undefined || lastVehicle!==vehicle || Math.hypot(player.x-lastX,player.z-lastZ)>1.5;
@@ -474,7 +478,8 @@ export function createTraveler(T, scene, campus, groundContactY) {
     rig.rotation.z = lean-.23*Math.sin(spin*Math.PI);
     shade.scale.set(riding ? .88 : .68,riding ? 1.83 : .45,1);
     shade.rotation.x = -Math.PI/2 + motion.slope;
-    shade.position.y=.025+displayedFloor-bodyFloor;
+    const shadeFloor=clearance && shade.visible ? groundContactY(player.x,player.z,displayedFloor-clearance) : displayedFloor;
+    shade.position.y=.025+shadeFloor-bodyFloor;
     motion.dt = dt;
     motion.time += dt;
     person.update(motion,dropping ? undefined : heightUnderBoot);

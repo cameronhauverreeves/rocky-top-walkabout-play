@@ -133,6 +133,7 @@ export function createHideaways(T,scene,campus,{player,resetTraveler,announce,aw
   }
   return {
     get inside(){return inside;},
+    dropSupport:()=>floor,
     get name(){return player.x>cx?'McClung · Sky Deck':'McClung · Orange Room';},
     prompt(){const lift=near();return !lift?'':!inside?'Ride to the Sky Deck':lift.dir<0?'West lift to campus':'East lift to campus';},
     interact(){
