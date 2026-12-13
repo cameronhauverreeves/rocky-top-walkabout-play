@@ -85,15 +85,15 @@ export function buildHodgesApproach(batch, sticks, ground, ring) {
       batch.tri('structure',l,mid,tip,'#748145');batch.tri('structure',mid,rt,tip,'#69763e');
       batch.tri('structure',rt,mid,l,'#566438');
     }
-    obstacles.push([x,z,radius]);
+    obstacles.push([x,z,radius,y+.5]);
   }
   planter(refuge(.20,.54),.73);planter(refuge(.74,.54),.72);
   const curbPot=[76.9,-114.5];planter([curbPot[0],ground(...curbPot)+.08,curbPot[1]],.69);
   for(const s of [.05,.94])for(const t of [.08,.90]) {
     const [x,y,z]=refuge(s,t);
     revolve(x,y,z,[[.093,-.03],[.093,.065,'#383b37'],[.080,.075,'#51534a'],[.080,.88,'#292e2d'],[.070,.91,'#59615f'],[0,.91,'#454c49']],12);
-    obstacles.push([x,z,.09]);
+    obstacles.push([x,z,.09,y+.91]);
   }
-  const blocked=(x,z)=>x>74&&x<97&&z>-130&&z< -109&&obstacles.some(([cx,cz,r])=>(x-cx)**2+(z-cz)**2<(r+.14)**2);
+  const blocked=(x,z,feet=-Infinity)=>x>74&&x<97&&z>-130&&z< -109&&obstacles.some(([cx,cz,r,top])=>feet<top&&(x-cx)**2+(z-cz)**2<(r+.14)**2);
   return {stairHeight,terrainCeiling,blocked,center:[ax,az]};
 }

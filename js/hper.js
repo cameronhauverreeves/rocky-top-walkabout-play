@@ -209,7 +209,7 @@ export function addHperExterior(T,scene,groundHeight,grade=groundHeight,sidewalk
     mesh.castShadow=key!=='walkway';mesh.receiveShadow=true;group.add(mesh);
   }
 
-  function canStand(x,z){
+  function canStand(x,z,feet=-Infinity){
     if(!near(x,z))return;
     const [u,v]=hperLocal(x,z),body=.22;
     if(rect(u,v,0,34,0,18.4)){
@@ -223,8 +223,11 @@ export function addHperExterior(T,scene,groundHeight,grade=groundHeight,sidewalk
     if(rect(u,v,-53.05-body,body,back-body,front+body)||
        rect(u,v,-58-body,-53.05, -19.95-body,25.15+body)||
        rect(u,v,smallL-body,smallR+body,smallB-body,smallF+body))return false;
-    for(const p of seats)if(Math.abs(u-p)<1.65&&Math.abs(v-benchV)<.52)return false;
-    for(const p of bollards)if(Math.abs(u-p)<.29&&Math.abs(v-bollardV)<.29)return false;
+    for(const p of seats)if(Math.abs(u-p)<1.65&&Math.abs(v-benchV)<.52){
+      const height=v<benchV-.12?1.03:.52;
+      if(feet<floorY+pavingY(p,benchV)+height)return false;
+    }
+    for(const p of bollards)if(Math.abs(u-p)<.29&&Math.abs(v-bollardV)<.29&&feet<floorY+pavingY(p,bollardV)+1.01)return false;
     if(Math.abs(u-signU)<1.44&&Math.abs(v-signV)<.28)return false;
     if(rect(u,v,0,34,-8,28))return true;
   }

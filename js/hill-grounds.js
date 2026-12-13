@@ -98,12 +98,12 @@ export function addHillGrounds(THREE,batch,sticks,survey) {
       batch.quad('structure',xyz(a,edge(a),h0),xyz(b,edge(b),h0),xyz(b,edge(b),h1),xyz(a,edge(a),h1),color);
     }
   }
-  function block(l,r,b,f,y0,y1,color,solid=false) {
+  function block(l,r,b,f,y0,y1,color,obstacleTop) {
     const low=[[l,b],[r,b],[r,f],[l,f]].map(([u,d])=>xyz(u,d,y0));
     const top=low.map(([x,,z])=>[x,y1,z]);
     batch.quad('structure',...top,color);
     for(let i=0;i<4;i++){const j=(i+1)%4;batch.quad('structure',low[i],low[j],top[j],top[i],color);}
-    if(solid)obstacles.push([l,r,b,f]);
+    if(obstacleTop!==undefined)obstacles.push([l,r,b,f,obstacleTop]);
   }
   function globe(u,d,y) {
     // The dark crossed metal straps and finial are visible against opal glass.
@@ -120,7 +120,7 @@ export function addHillGrounds(THREE,batch,sticks,survey) {
     sticks.push([xyz(u,d,y+r),xyz(u,d,y+r+.086),.025,dark]);
   }
   function pier(u,d,y,w,h,light=true) {
-    block(u-w/2-.07,u+w/2+.07,d-w/2-.07,d+w/2+.07,y-.13,y+.12,stone,true);
+    block(u-w/2-.07,u+w/2+.07,d-w/2-.07,d+w/2+.07,y-.13,y+.12,stone,y+h+(light ? .661 : .045));
     block(u-w/2,u+w/2,d-w/2,d+w/2,y+.07,y+h,stone);
     block(u-w/2-.075,u+w/2+.075,d-w/2-.075,d+w/2+.075,y+h-.09,y+h+.045,cap);
     if(light){block(u-.115,u+.115,d-.115,d+.115,y+h+.045,y+h+.13,dark);globe(u,d,y+h+.34);}
@@ -194,13 +194,13 @@ export function addHillGrounds(THREE,batch,sticks,survey) {
     const l=Math.min(inside,outside),r=Math.max(inside,outside);
     for(let j=0;j<8;j++){
       const d=10.6+j*.44,top=threshold+.58-j*.132;
-      block(l,r,d,d+.445,upper-.18,top,stone,true);
+      block(l,r,d,d+.445,upper-.18,top,stone,top+.07);
       block(l-.055,r+.055,d,d+.445,top,top+.07,cap);
     }
     pier(u,14.05,upper,.68,1.46);
     // Low brick and limestone returns to a globe pier at either curved end.
     const back=arc(side*(width-.4));
-    block(side>0?width-.36:-width,side>0?width:-width+.36,20.65,back,upper-.58,upper+.38,brick,true);
+    block(side>0?width-.36:-width,side>0?width:-width+.36,20.65,back,upper-.58,upper+.38,brick,upper+.48);
     block(side>0?width-.43:-width-.07,side>0?width+.07:-width+.43,20.65,back,upper+.38,upper+.48,cap);
     pier(side*(width-.18),back,low,.60,1.05);
     // Paths run along both wings between the front lawns and north hillside.
@@ -214,7 +214,7 @@ export function addHillGrounds(THREE,batch,sticks,survey) {
       const a=width+.14+n*3.28;
       const x=side*(a+1.55),d=20.03,y=wingY(x,d);
       const lo=Math.min(side*a,side*(a+3.1)),hi=Math.max(side*a,side*(a+3.1));
-      block(lo,hi,d-.12,d+.12,y-.18,y+.19,stone,true);
+      block(lo,hi,d-.12,d+.12,y-.18,y+.19,stone,y+.79);
       block(lo-.05,hi+.05,d-.16,d+.16,y+.68,y+.79,cap);
       for(let j=0;j<7;j++){
         const s=lo+.26+.43*j;
@@ -227,9 +227,9 @@ export function addHillGrounds(THREE,batch,sticks,survey) {
   }
   // The senior class of 1921 gave the T-shaped marble bench on the plaza.
   for(const u of [-.55,.55])block(u-.1,u+.1,21.35,21.76,upper-.03,upper+.36,stone);
-  block(-1.0,1.0,21.25,21.86,upper+.35,upper+.47,cap,true);
+  block(-1.0,1.0,21.25,21.86,upper+.35,upper+.47,cap,upper+.47);
   block(-.11,.11,20.3,20.55,upper-.03,upper+.36,stone);
-  block(-.26,.26,20.10,21.25,upper+.35,upper+.47,cap,true);
+  block(-.26,.26,20.10,21.25,upper+.35,upper+.47,cap,upper+.47);
 
   // Clipped evergreen foundation planting on either side of the stair, and
   // at the ends of the globe wall, framed by the open grassy hill.
@@ -290,8 +290,8 @@ export function addHillGrounds(THREE,batch,sticks,survey) {
   return {surfaceHeight,groundShrubs,finishBanks,materials:{'ayres-plaza':plazaBrick(THREE)},
     terrainCeiling:(x,z)=>(pavedFloor(x,z)??Infinity)-.115,
     pavedAt:(x,z)=>pavedFloor(x,z)!==undefined,
-    blocked:(x,z)=>{
+    blocked:(x,z,feet=-Infinity)=>{
       if(!nearby(x,z))return false;
-      const [u,d]=local(x,z);return obstacles.some(([l,r,b,f])=>u>=l&&u<=r&&d>=b&&d<=f);
+      const [u,d]=local(x,z);return obstacles.some(([l,r,b,f,top])=>feet<top&&u>=l&&u<=r&&d>=b&&d<=f);
     }};
 }

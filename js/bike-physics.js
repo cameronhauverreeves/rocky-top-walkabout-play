@@ -1,4 +1,4 @@
-import { startDrop, advanceDrop, supportBelow } from './ground-drop.js';
+import { startDrop, advanceDrop, supportBelow, followTop, capStep } from './ground-drop.js';
 import { wallSlide } from './ground-contact.js';
 
 // Distances in metres, time in seconds. The bike faces its local negative Z.
@@ -81,6 +81,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
   function stop() {
     backHeld = backing = false;
     motion.tricks?.clear();
+    motion.onTop = false;
     motion.boostTime = 0;
     boostedRunout = false;
     motion.bank = 0;
@@ -98,7 +99,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const front = campus.surfaceHeight(player.x+dx,player.z+dz,player.floorY);
     const rear = campus.surfaceHeight(player.x-dx,player.z-dz,player.floorY);
     // A wheel over the edge of a bridge cannot pull the other one down to the road below.
-    const supported = Math.abs(front-player.floorY) < .65 && Math.abs(rear-player.floorY) < .65;
+    const supported = !motion.onTop && Math.abs(front-player.floorY) < .65 && Math.abs(rear-player.floorY) < .65;
     let rise = supported ? clamp((front-rear)/wheelbase,-.65,.65) : 0;
     // Independently leveled paths can put one wheel on a lip. Use the local
     // terrain grade for traction there, keeping the actual wheel heights for display.
@@ -183,8 +184,10 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const leading = Math.sign(distance)*.65;
     const tipX = x-leading*Math.sin(end), tipZ = z-leading*Math.cos(end);
     const currentY = player.floorY;
-    const floor = campus.surfaceHeight(x,z,currentY);
+    const terrain = campus.surfaceHeight(x,z,currentY);
     const inAir = player.fallSpeed != null;
+    const top = motion.onTop && !inAir ? followTop(campus,x,z,terrain,currentY) : undefined;
+    const floor = top ?? terrain;
     // A fast airborne wheel can intersect an uphill landing during the
     // horizontal sweep, before the vertical gravity sweep for this substep.
     const landsOnRise = inAir && floor > currentY && floor-currentY <= .32 &&
@@ -201,10 +204,10 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     if (doorway && !campus.noRide(player.x,player.z)) {
       motion.doorBlocked = doorway; return false;
     }
-    if (!Number.isFinite(floor) || !campus.canStand(x,z,currentY)) {
+    if (!Number.isFinite(floor) || !campus.canStand(x,z,top ?? currentY)) {
       contactX=x; contactZ=z; contactY=currentY; return false;
     }
-    if (!campus.canStand(tipX,tipZ,bodyY)) {
+    if (!campus.canStand(tipX,tipZ,top!==undefined ? bodyY+capStep : bodyY)) {
       contactX=tipX; contactZ=tipZ; contactY=bodyY; return false;
     }
     // The leading wheel can clear a lip before the rider's weight leaves the
@@ -216,6 +219,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
     const tipFloor=campus.surfaceHeight(tipX,tipZ,bodyY);
     if (!Number.isFinite(tipFloor) || (tipFloor > bodyY && !connected(x,z,bodyY,tipX,tipZ,tipFloor,.55) &&
         (Math.abs(bodyY-floor)>.18 || !followsGrade(x,z,floor,tipX,tipZ,tipFloor)))) return false;
+    motion.onTop = top!==undefined;
     player.x = x; player.z = z;
     if (landsOnRise) player.fallSpeed = null;
     if (!dropping) player.floorY = floor;
@@ -258,7 +262,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       if (!motion.boostTime && motion.speed<=(electric?scooterMaxSpeed:19)) boostedRunout=false;
       if(player.fallSpeed==null){
         readGround(player);
-        tricks?.beforeRoll(player,motion,campus,h,turn,brake);
+        tricks?.beforeRoll(player,motion,campus,h,turn,brake,pedal);
         if(motion.boostTime>0)boostedRunout=true;
       }
       if (player.fallSpeed != null) {
@@ -269,13 +273,18 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
         // Lift first on the way up so a positive grade can't snap a jump
         // straight back to the pavement before it has left the ground.
         const rising=player.fallSpeed<0;
-        if(rising)advanceDrop(player,campus,h);
+        const hopGravity=tricks?.hopGravity;
+        if(rising)advanceDrop(player,campus,h,hopGravity);
         const stride = motion.speed*h;
         const retained = stride === 0 ? 0 : advance(player,stride,0);
         traveled += stride*retained;
-        motion.speed *= retained;
+        // If the front wheel brushes a bench on takeoff, keep trying
+        // while the remaining arc can clear it. Tall walls stop the ride.
+        const clearsLip = !retained && hopGravity && player.fallSpeed<0 && contactX!==undefined &&
+          campus.canStand(contactX,contactZ,player.floorY+player.fallSpeed**2/(2*hopGravity));
+        if (!clearsLip) motion.speed *= retained;
         motion.bank *= Math.exp(-3*h);
-        if(!rising)advanceDrop(player,campus,h);
+        if(!rising)advanceDrop(player,campus,h,hopGravity,motion);
         tricks?.landed(player,motion,campus);
         sampledX = undefined;
         continue;
@@ -319,7 +328,7 @@ export function createBikePhysics(campus, motion, vehicle='bike', parkedCarBlock
       }
       if (player.fallSpeed != null) {
         motion.speed *= cosSlope;
-        advanceDrop(player,campus,h);
+        advanceDrop(player,campus,h,undefined,motion);
         tricks?.landed(player,motion,campus);
         sampledX = undefined;
       }

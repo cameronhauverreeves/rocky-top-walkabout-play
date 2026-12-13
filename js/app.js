@@ -834,12 +834,12 @@ function frame(now) {
 }
 
 function walkClear(x,z) {
-  return campus.canStand(x,z,player.floorY) && (!parkedCarBlocks(scene,x,z,player.floorY) ||
+  return campus.canStand(x,z,walking.contactY) && (!parkedCarBlocks(scene,x,z,player.floorY) ||
     parkedCarBlocks(scene,player.x,player.z,player.floorY));
 }
 
 function walkStep(x, z, slide = false) {
-  if(hideaways?.inside)return hideaways.walk(x,z);
+  if(hideaways?.inside)return hideaways.canStand(x,z,player.floorY) && walking.step(hideaways,x,z);
   if (!walkClear(x,z)) {
     const along=slide && wallSlide(x,z,x-player.x,z-player.z,walkClear);
     return along ? walkStep(player.x+along.dx,player.z+along.dz) : false;
@@ -1097,7 +1097,10 @@ function setTravelMode(mode, {heldId, target} = {}) {
     else message = touchQuery.matches ? 'Push up to pedal · All the way to sprint' : '↑ to pedal · ← → to steer · ↓ to brake';
     if(challengeRunning && challengeGame.target?.heist)message='';
     else if (pickup?.occupied) message = takeoffPose ? '' : (mode==='scooter' ? 'Scooter taken' : 'Bike taken');
-  } else traveler.stop();
+  } else {
+    if (mode==='walk' && traveler.motion.onTop) walking.onTop = true;
+    traveler.stop();
+  }
   followCamera.reset();
   updateMode();
   refreshHud(); refreshMaps(); renderFrame();

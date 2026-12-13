@@ -179,13 +179,13 @@ export function addHperBadminton(T,scene,floorY) {
     animate(time);
     if(time>=nextClockRefresh){clockHands();nextClockRefresh=time+30;}
   }
-  function blocked(x,z){
+  function blocked(x,z,feet=-Infinity){
     if(Math.abs(x-ox)>62||Math.abs(z-oz)>62)return false;
     const [u,v]=hperLocal(x,z);
     if(u>-.3||u< -35||v< -24||v>28.65)return false;
     if(courts.some(c=>Math.abs(u-c.u)<.24&&Math.abs(v-c.v)<3.27))return true;
-    return benches.some(([bu,bv])=>Math.abs(u-bu)<2.43&&Math.abs(v-bv)<.42)||
-      carts.some(([cu,cv])=>Math.abs(u-cu)<.73&&Math.abs(v-cv)<.42);
+    return feet<floorY+.538&&benches.some(([bu,bv])=>Math.abs(u-bu)<2.43&&Math.abs(v-bv)<.42)||
+      feet<floorY+.95&&carts.some(([cu,cv])=>Math.abs(u-cu)<.73&&Math.abs(v-cv)<.42);
   }
   animate(0);
   return {setDetail,update,blocked};

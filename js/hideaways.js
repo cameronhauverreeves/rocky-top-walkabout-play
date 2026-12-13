@@ -124,15 +124,25 @@ export function createHideaways(T,scene,campus,{player,resetTraveler,announce,aw
     player.floorY=campus.surfaceHeight(player.x,player.z,floorY);
     resetTraveler();
   }
-  function walk(x,z){
+  function canStand(x,z,feet){
     const u=x-cx,v=Math.abs(z-cz);
     if(u>6.43||v>6.43||u< -6.27||(Math.abs(u)<.44&&v>2.1))return false;
-    if(u<0&&((u> -5.95&&u< -1.12&&v>5.04)||(Math.abs(u+3.6)<1.55&&v>3.2)))return false;
-    if(u>0&&u<6.32&&v>5.14)return false;
-    player.x=x;player.z=z;return true;
+    const height=feet-floor;
+    if(u<0){
+      if(u> -5.95&&u< -1.12&&v>5.04)return height>=(v>6.05?1.455:.955);
+      if(Math.abs(u+3.6)<1.55&&Math.abs(v-4.03)<.76)return height>=.595;
+    }
+    if(u>0&&u<6.32&&v>5.14){
+      if(Math.abs(u-3.4)<1.55)return height>=.595;
+      return false;
+    }
+    return true;
   }
   return {
     get inside(){return inside;},
+    canStand,
+    surfaceHeight:()=>floor,
+    flightCeiling:x=>x-cx<=.05 ? floor+3.71 : undefined,
     dropSupport:()=>floor,
     get name(){return player.x>cx?'McClung · Sky Deck':'McClung · Orange Room';},
     prompt(){const lift=near();return !lift?'':!inside?'Ride to the Sky Deck':lift.dir<0?'West lift to campus':'East lift to campus';},
@@ -146,6 +156,6 @@ export function createHideaways(T,scene,campus,{player,resetTraveler,announce,aw
       return true;
     },
     update(){if(inside&&player.x>cx+1)discover('rooftop','McClung skyline');},
-    leave,walk
+    leave
   };
 }

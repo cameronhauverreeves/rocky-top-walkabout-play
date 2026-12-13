@@ -495,17 +495,24 @@ function waterMesh(THREE,scene,area,riverMaterial){
 }
 
 function drawFurniture(THREE,scene,height) {
-  const elements=[];
+  const elements=[],seats=new SpatialGrid(8);
   const add=(x,y,z,w,h,d,color,rotation=0)=>elements.push({x,y,z,w,h,d,color,rotation});
   for(const p of points){
     const y=height(p.x,p.z);
     if(unionTerraceFurniture.has(p.id))continue;
     if(p.type==='tree')continue;
     if(p.type==='bench'||p.type==='picnic_table'){
-      add(p.x,y+.47,p.z,1.9,.15,.62,'#826449');
-      add(p.x,y+.79,p.z-.26,1.9,.58,.12,'#997754');
+      // Use the actual boards for contact, so a landing on the seat
+      // stays below the narrow backrest and the adjacent aisle stays open.
+      function board(offset,h,w,t,d,color){
+        add(p.x,y+h,p.z+offset,w,t,d,color);
+        const l=p.x-w/2,r=p.x+w/2,b=p.z+offset-d/2,f=p.z+offset+d/2;
+        seats.add({l,r,b,f,y,top:y+h+t/2},l,b,r,f);
+      }
+      board(0,.47,1.9,.15,.62,'#826449');
+      board(-.26,.79,1.9,.58,.12,'#997754');
       for(const side of [-.63,.63])add(p.x+side,y+.23,p.z,.12,.52,.47,'#4e524a');
-      if(p.type==='picnic_table')add(p.x,y+.8,p.z+.84,2.05,.12,.76,'#a48866');
+      if(p.type==='picnic_table')board(.84,.8,2.05,.12,.76,'#a48866');
     }
     if(mallLamps.has(p.id))continue;
     if(p.type==='street_lamp'||p.type==='traffic_signals'||p.type==='bus_stop'){
@@ -534,7 +541,8 @@ function drawFurniture(THREE,scene,height) {
   }
   const plain=new THREE.MeshLambertMaterial();
   pieces(new THREE.BoxGeometry(1,1,1),elements,plain);
-
+  return (x,z,feet)=>seats.get(x,z).some(s=>x>=s.l&&x<=s.r&&z>=s.b&&z<=s.f&&
+    (!Number.isFinite(feet)||feet<s.top&&feet+1.75>s.y));
 }
 
 function drawPoles(THREE,scene,sticks){
@@ -637,7 +645,7 @@ export function* campusBuildSteps(THREE,scene,{ mobile=false }={}){
   addStadiumPassages(THREE,scene);
   const buildingsAt=polygonGrid(buildings.filter(b=>!openAtGrade(b)&&b.id!=='w1313509601')),waterAt=polygonGrid(waters);
   yield [76, 'Planting the campus trees'];
-  drawFurniture(THREE,scene,survey);
+  const seatBlocked=drawFurniture(THREE,scene,survey);
   const plantingHeight=(x,z)=>Math.max(batch.raisedLawn.height(x,z)??-Infinity,visibleGroundHeight(x,z)??survey(x,z));
   const showPlantDetail=renderCampusPlanting(THREE,scene,plantingHeight,planting,[...pedWalk.shrubs,...hill.groundShrubs(visibleGroundHeight)],unionLandscape.surface,mobile);
   drawPoles(THREE,scene,sticks);
@@ -659,14 +667,14 @@ export function* campusBuildSteps(THREE,scene,{ mobile=false }={}){
   }
   function canStand(x,z,prev){
     const hallAccess=robinson.canStand(x,z);
-    if(hallAccess!==undefined)return hallAccess && !reception.blocked(x,z);
-    const gymAccess=hper.canStand(x,z);
-    if(gymAccess!==undefined)return gymAccess && !badminton.blocked(x,z);
+    if(hallAccess!==undefined)return hallAccess && !reception.blocked(x,z,prev);
+    const gymAccess=hper.canStand(x,z,prev);
+    if(gymAccess!==undefined)return gymAccess && !badminton.blocked(x,z,prev);
     if(henleyWalkY(x,z,prev)!==undefined)return true;
     if(x<bounds.minX+.5||x>bounds.maxX-.5||z<bounds.minZ+.5||z>bounds.maxZ-.5)return false;
     if(stadiumEntrySideWall(x,z,prev))return false;
     if(stadiumEntrySurface(x,z)!==undefined)return !inNeylandFacade(x,z);
-    if(neylandGrounds.blocked(x,z)||streetPoleBlocked(x,z,prev)||sealPlaza.blocked(x,z,prev))return false;
+    if(seatBlocked(x,z,prev)||neylandGrounds.blocked(x,z)||streetPoleBlocked(x,z,prev)||sealPlaza.blocked(x,z,prev))return false;
     if(neylandGrounds.surface(x,z)!==undefined)return true;
     const entry=heslerEntryContact(x,z,prev);
     if(entry?.blocked||pedWalk.blocked(x,z,prev)||sidewalks.railBlocked(x,z,prev))return false;
@@ -675,7 +683,7 @@ export function* campusBuildSteps(THREE,scene,{ mobile=false }={}){
     const onDeck=waysHere.some(h=>h.path.deckY&&(!Number.isFinite(prev)||Math.abs(prev-h.path.deckY(h.at))<1.1));
     if(onDeck||neylandRampPassage(x,z,prev))return true;
     if(unionLandscape.blocked(x,z,prev)||stadiumLandscape.blocked(x,z,prev)||hardscape.blocked(x,z,prev)||planting.treeBlocked(x,z,prev))return false;
-    if(activeSiteBlocked(x,z,prev)||worksBlocked(x,z,prev)||quadWorksBlocked(x,z)||hill.blocked(x,z)||inNeylandFacade(x,z)||approach.blocked(x,z)||pedBusinessBlocked(x,z))return false;
+    if(activeSiteBlocked(x,z,prev)||worksBlocked(x,z,prev)||quadWorksBlocked(x,z)||hill.blocked(x,z,prev)||inNeylandFacade(x,z)||approach.blocked(x,z,prev)||pedBusinessBlocked(x,z))return false;
     if(waterAt.get(x,z).some(w=>inPolygon(x,z,w)))return false;
     const passage=waysHere.some(h=>h.path.tags?.tunnel==='building_passage'||h.path.tags?.covered==='yes');
     if(!passage&&buildingsAt.get(x,z).some(b=>b.id!==stadium.id&&inPolygon(x,z,b)&&

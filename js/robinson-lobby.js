@@ -103,9 +103,9 @@ export function addRobinsonLobby(T, scene, groundAt) {
   function box(x, y, z, w, h, d, ink, obstacle=false) {
     (obstacle ? obstacles : trim).push({x,y,z,w,h,d,ink});
   }
-  function furnitureBase(x, y, z, w, h, d, ink) {
+  function furnitureBase(x, y, z, w, h, d, ink, top=Infinity) {
     box(x, y, z, w, h, d, ink, true);
-    furniture.push({x,z,halfWidth:w/2,halfDepth:d/2});
+    furniture.push({x,z,top,halfWidth:w/2,halfDepth:d/2});
   }
   function face(x, y, z, w, h, rotation, map, title) {
     const mesh = new T.Mesh(new T.PlaneGeometry(w,h), new T.MeshBasicMaterial({map, toneMapped:false}));
@@ -181,7 +181,7 @@ export function addRobinsonLobby(T, scene, groundAt) {
 
   // Upholstered waiting bench against the side wall, with its own walkable approach.
   const benchX = half - .40, benchZ = depth*.35, benchLength = 2.62;
-  furnitureBase(benchX,.38,benchZ,.68,.18,benchLength,'#536e60');
+  furnitureBase(benchX,.38,benchZ,.68,.18,benchLength,'#536e60',.47);
   box(benchX+.26,.68,benchZ,.13,.55,benchLength,'#526957');
   box(benchX,.255,benchZ,.62,.085,benchLength+.05,oak);
   for (const z of [benchZ-1.02,benchZ+1.02]) box(benchX,.13,z,.48,.26,.085,metal);
@@ -239,10 +239,10 @@ export function addRobinsonLobby(T, scene, groundAt) {
   batch(obstacles,'Reception partitions, desk and seating',true);
   batch(trim,'Reception joinery, fixtures and furniture details',false);
 
-  function blocked(x,z) {
+  function blocked(x,z,feet=-Infinity) {
     if (Math.abs(x-ox)>depth+width || Math.abs(z-oz)>depth+width) return false;
     const [u,v] = robinsonLocal(x,z);
-    return furniture.some(b => Math.abs(u*xSign-b.x)<b.halfWidth+.21 && Math.abs(v-b.z)<b.halfDepth+.22);
+    return furniture.some(b => feet<floor+b.top && Math.abs(u*xSign-b.x)<b.halfWidth+.21 && Math.abs(v-b.z)<b.halfDepth+.22);
   }
   function update(x,z) {
     room.visible = (x-ox)**2 + (z-oz)**2 < 55**2;

@@ -110,7 +110,7 @@ export function addSealPlaza(T,batch,sticks,terrain,ground,sidewalkHeight,paveme
     turned(x,z,y,[[.43,-.06],[.43,.055,'#7c7667'],[.57,.12,'#b3a78f'],
       [.59,.59,'#c0b397'],[.59,.63,'#cec3ab'],[.52,.63,'#e0d3b5'],
       [.52,.55,'#a29982'],[0,.55,'#5c4d3f']],24);
-    obstacles.push([x,z,.59]);
+    obstacles.push([x,z,.59,y+.63]);
     for(let i=0;i<80;i++){
       const k=i*2.39996,r=.46*Math.sqrt((i+.5)/80),dx=Math.cos(k),dz=Math.sin(k);
       const px=x+r*dx,pz=z+r*dz,h=.12+random()*.16;
@@ -136,7 +136,7 @@ export function addSealPlaza(T,batch,sticks,terrain,ground,sidewalkHeight,paveme
     turned(x,z,y,[[.22,-.09],[.22,.11,'#343d39'],[.16,.16,'#55605a'],[.115,.64,'#3a4542'],
       [.077,.75,'#515955'],[.069,4.37,'#353f40'],[.17,4.43,'#59615b'],[.135,4.54,'#3a403d'],
       [.22,4.82,'#ebe1c1'],[.15,5.02,'#f1e8cc'],[.075,5.06,'#49504c'],[0,5.18,'#3d4442']],14);
-    obstacles.push([x,z,.16]);
+    obstacles.push([x,z,.16,y+5.18]);
     const toward=across<0?1:-1;
     for(const h of [2.30,3.91]){
       const [px,pz]=position(across+.84*toward,along);
@@ -152,9 +152,9 @@ export function addSealPlaza(T,batch,sticks,terrain,ground,sidewalkHeight,paveme
   for(const tri of floors)pavement.add(...tri);
   return {
     materials:plazaMaterials(T),
-    blocked(x,z,feet){
+    blocked(x,z,feet=-Infinity){
       if(x<25||x>80||z< -109||z> -52)return false;
-      return obstacles.some(([px,pz,r])=>(x-px)**2+(z-pz)**2<(r+.1)**2&&
+      return obstacles.some(([px,pz,r,top])=>feet<top&&(x-px)**2+(z-pz)**2<(r+.1)**2&&
         (!Number.isFinite(feet)||Math.abs(terrain(px,pz)-feet)<2.2));
     },
   };

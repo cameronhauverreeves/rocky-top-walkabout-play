@@ -3,10 +3,13 @@
 const clamp = (x, low, high) => Math.max(low,Math.min(high,x));
 const approach = (from,to,h,rate) => from+(to-from)*(-Math.expm1(-h*rate));
 const wheelieThreshold = .19;
+// A compact hop clears a bench back without adding hang time to ramps.
+const hopGravity = 16.5;
 export function createRideTricks(score) {
   let held=false, drifting=false, heldTime=0, queued=false, cooldown=0, air;
   let wheelRun=0, driftAngle=0, driftTime=0, lastTurn=0;
   const state = {wheelie:0, slip:0, suspension:0, scrub:0, airTime:0, spin:0,
+    get hopGravity(){ return air?.kind==='jump' ? hopGravity : undefined; },
     get liftHeight(){ return air ? clamp(air.player.floorY-air.floor,0,1.8) : 0; },
     press,release,clear,beforeRoll,afterRoll,inAir,landed,
     stairSurf(drop) {
@@ -31,19 +34,23 @@ export function createRideTricks(score) {
     state.airTime=driftAngle=driftTime=0;
     player.fallSpeed=-up;
   }
-  function beforeRoll(player,motion,campus,h,turn,brake){
+  function beforeRoll(player,motion,campus,h,turn,brake,pedal=0){
     const speed=motion.speed;
     cooldown=Math.max(0,cooldown-h);
     state.suspension*=Math.exp(-11*h);
     if(held)heldTime+=h;
-    const hop=queued && !cooldown && !brake && speed>0;
+    const hop=queued && !cooldown && !brake && speed>=0 && (speed>0 || pedal>0);
     queued=false;
     if(hop){
-      const rise=3.3+Math.min(1.1,speed*.08);
+      // A rider pressing forward against a bench can hop away from
+      // rest. With no throttle a hop never adds forward speed.
+      const launchSpeed=Math.max(speed,3.8*pedal);
+      const rise=6.25+Math.min(.25,launchSpeed*.015);
       const roof=campus.flightCeiling?.(player.x,player.z,player.floorY);
       const room=roof==null ? Infinity : roof-player.floorY-2.1;
       if(room>.14){
-        takeoff(player,motion,Math.min(rise,Math.sqrt(19.62*room)),'jump');
+        motion.speed=launchSpeed;
+        takeoff(player,motion,Math.min(rise,Math.sqrt(2*hopGravity*room)),'jump');
         return;
       }
     }

@@ -432,7 +432,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
         const rearX = player.x+.53*sin, rearZ = player.z+.53*cos;
         const frontY = campus.surfaceHeight(frontX,frontZ,player.floorY);
         const rearY = campus.surfaceHeight(rearX,rearZ,player.floorY);
-        if (Math.abs(frontY-player.floorY)<.64 && Math.abs(rearY-player.floorY)<.64) {
+        if (!motion.onTop && Math.abs(frontY-player.floorY)<.64 && Math.abs(rearY-player.floorY)<.64) {
           let front = groundContactY(frontX,frontZ,frontY), rear = groundContactY(rearX,rearZ,rearY);
           if(motion.surface==='steps'){
             const direction = front<rear-.02 || (Math.abs(front-rear)<=.02 && motion.slope<0) ? 1 : -1;
@@ -445,7 +445,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
           pitch = clamp(Math.atan(grade),-.52,.52);
           displayedFloor = rear+.53*grade;
         }
-      } else displayedFloor = groundContactY(player.x,player.z,player.floorY);
+      } else if (!motion.jump?.onTop) displayedFloor = groundContactY(player.x,player.z,player.floorY);
       lastX=player.x; lastZ=player.z; lastFloor=player.floorY; lastYaw=motion.yaw; lastVehicle=vehicle;
       lastSteering=motion.steering; lastBank=motion.bank;
       lastDropping=dropping;
@@ -482,7 +482,7 @@ export function createTraveler(T, scene, campus, groundContactY) {
     shade.position.y=.025+shadeFloor-bodyFloor;
     motion.dt = dt;
     motion.time += dt;
-    person.update(motion,dropping ? undefined : heightUnderBoot);
+    person.update(motion,dropping || motion.jump?.onTop ? undefined : heightUnderBoot);
     if(takeover)poseTakeover();
     animateImpact(dt,player);
     updateShadow(true,motion);
