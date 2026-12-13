@@ -1,3 +1,4 @@
+import {createNeylandMusic} from './neyland-audio.js';
 import {makeBoostSound} from './ride-boost-audio.js';
 import {makeCrashSound} from './crash-audio.js';
 import {recordedRate,soundClips} from './campus-audio-clips.js';
@@ -28,21 +29,18 @@ const nearDoor=hperPoint(.5,9);
 const gymDoor={x:nearDoor[0],y:44.9,z:nearDoor[1]};
 const fallsPoint={x:168.4,y:34,z:-140.18};
 const tower={x:361.5,y:78,z:-391.5};
-// The two long sides of the stands and the north end behind Gate 21.
+// The two long sides of the stands.
 const stands=[{x:406,y:39,z:-77},{x:496,y:39,z:-143}];
-const drums={x:391,y:40,z:-176};
-const snareBeat=[0,0,0,.30,.85,0,0,.19,0,.40,0,0,.96,0,.38,.24];
-const tenorBeat=[0,0,.64,0,0,0,.46,0,.67,0,.45,0,0,.63,0,0];
 
 // A single context for the visit. Browser audio is only requested from unlock
 // during a real interaction. An unsupported/blocked context leaves play usable.
 export function createCampusAudio({quarry=false}={}) {
-  let context,master,bank,tireLoop,loading,echo,footsteps,bandBus,bandFilter,radio;
+  let context,master,bank,tireLoop,loading,echo,footsteps,music,radio;
   let motorWave,motor;
   let muted=false,paused=false,pageGone=false,playing=true,activated=false,volume=1;
   let suspendTimer,clock=-1,lastStep=0,stepDistance=0,stepNumber=0,lastMode='',lastX,lastZ;
-  let nextMix=0,nextVoice=0,nextBird=0,nextBell=0,nextBeat=0,beat=0,oldGameTime;
-  let bandLevel=0,portalLevel=0,inGym=false,bridgeEcho=0;
+  let nextMix=0,nextVoice=0,nextBird=0,nextBell=0,oldGameTime;
+  let musicGain=0,portalLevel=0,inGym=false,bridgeEcho=0;
   let nextPose=0,landmarkCue=null,shortCue=null,cueText='';
   const layers=new Map(),shots=new Set(),boostSounds=new Map(),crashSounds=new Map();
   const silent=()=>muted||paused||!playing||pageGone||globalThis.document?.hidden;
@@ -84,15 +82,10 @@ export function createCampusAudio({quarry=false}={}) {
     footsteps=context.createBiquadFilter();
     footsteps.type='lowpass';footsteps.frequency.value=1550;footsteps.Q.value=.55;
     footsteps.connect(master);
-    bandBus=context.createGain();bandBus.gain.value=0;
-    bandFilter=context.createBiquadFilter();bandFilter.type='lowpass';bandFilter.Q.value=.57;
-    const bandEmitter=emitter(drums);
-    bandBus.connect(bandFilter);bandFilter.connect(bandEmitter);bandEmitter.connect(master);
+    if(!quarry)music=createNeylandMusic(context,master);
     echo=context.createDelay(.25);echo.delayTime.value=.097;
     const echoFilter=context.createBiquadFilter();echoFilter.type='lowpass';echoFilter.frequency.value=1780;
     echo.connect(echoFilter);echoFilter.connect(master);
-    // The Fulmer tailgate radio is switched off: the streamed track did not
-    // sound like Rocky Top, and the real song is not ours to play.
     if(!quarry&&tailgateRadioOn){radio=createTailgateRadio();radio.setVolume(volume);}
     return true;
   }
@@ -192,7 +185,7 @@ export function createCampusAudio({quarry=false}={}) {
     for(const source of shots)try{source.stop(context.currentTime+.045);}catch{}
     for(const layer of layers.values())approach(layer.fader.gain,0,.014);
     releaseMotor();
-    if(bandBus)approach(bandBus.gain,0,.015);
+    music?.silence();
   }
   function sync() {
     clearTimeout(suspendTimer);
@@ -244,7 +237,7 @@ export function createCampusAudio({quarry=false}={}) {
     lastX=x;lastZ=z;
     if(clock<0) {
       nextMix=now;nextVoice=now+.7;nextBird=now+2+Math.random()*4;
-      nextBell=now+11+Math.random()*12;nextBeat=now;beat=0;
+      nextBell=now+11+Math.random()*12;
     }
     clock=now;
     const earY=y+1.65;
@@ -299,11 +292,9 @@ export function createCampusAudio({quarry=false}={}) {
       // The underside of the Hesler–Austin Peay connector is 50.82m above the datum.
       const across=dx*.891-dz*.454,along=dx*.454+dz*.891;
       bridgeEcho=quarry||y>51?0:falloff(Math.abs(across),2.5,8)*falloff(Math.abs(along),6.9,13);
-      bandLevel=quarry?0:falloff(dist(drums),15,220)*outdoorGain;
-      const drumGain=bandLevel**1.65*.35;
-      approach(bandBus.gain,drumGain,.16);
-      approach(bandFilter.frequency,380+bandLevel**2*4300,.14);
-      markLandmark('Gate 21 drums',drums,drumGain*.27);
+      const song=music?.update(x,earY,z,yaw,volume>0&&!indoors);
+      musicGain=song?.gain??0;
+      if(song)markLandmark(song.name,song.point,musicGain);
     }
     if(travelMode!==lastMode){stepDistance=0;lastMode=travelMode;}
     if(!state.airborne&&travelMode==='walk'&&stride>0){
@@ -338,7 +329,7 @@ export function createCampusAudio({quarry=false}={}) {
     }
     if(now>=nextBird){
       nextBird=now+7+Math.random()*(quarry?9:15);
-      if(!inGym&&!state.insideLobby&&!flight&&bandLevel<.68){
+      if(!inGym&&!state.insideLobby&&!flight&&musicGain<.06){
         let nearest=28**2,perch=null;
         for(const p of state.birdPerches??[]){
           const d=(p.x-x)**2+(p.z-z)**2+(p.y-earY)**2;
@@ -353,21 +344,6 @@ export function createCampusAudio({quarry=false}={}) {
       if(bell>.01){
         one('bell',bell*.077,tower,now,1,master,0,'Ayres bells');
         one('bell',bell*.062,tower,now+1.12,.75,master,0,'Ayres bells');
-      }
-    }
-    // Original four-bar battery phrase at 105 bpm. Schedule ahead on the
-    // audio clock so frame rate and display refresh do not set the tempo.
-    if(bandLevel>.015){
-      if(nextBeat<now-.12)nextBeat=now;
-      while(nextBeat<now+.26){
-        const tick=beat%16,bar=Math.floor(beat/16)%4,at=Math.max(nextBeat,now);
-        if(tick===0||tick===8||bar===2&&tick===10)one('bass',tick===0?.37:.25,0,at,tick===8?.85:1,bandBus);
-        const snare=snareBeat[tick];
-        if(snare)one('snare',snare*.33,.07,at,1+(bar%2)*.04,bandBus);
-        const tenor=tenorBeat[tick];
-        if(tenor)one('tenor',tenor*.28,-.10,at,[.89,1.18,1,.74][(tick+bar)%4],bandBus);
-        if(bar===3&&tick>=13)one('snare',.10+(tick-13)*.035,.10,at+.054,1.08,bandBus);
-        beat=(beat+1)%64;nextBeat+=60/105/4;
       }
     }
     const cue=shortCue?.until>now && shortCue.gain>=(landmarkCue?.gain??0)?shortCue:landmarkCue;
