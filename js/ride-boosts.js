@@ -1,6 +1,7 @@
 import {campusWays} from './campus-ways.js';
 import {makePath,along} from './campus-surfaces.js';
 import {neylandApproach} from './neyland-walk.js';
+import {trailPoints} from './quarry-connection.js';
 
 // Place the prints on the same surveyed centerlines used to pave the game.
 // Positive offsets are on the right in east/south map coordinates.
@@ -10,6 +11,7 @@ function strip(id,name,path,station,offset,halfWidth){
   return {id,name,station,x:p.x+offset*p.nx,z:p.z+offset*p.nz,ux:p.nz,uz:-p.nx,halfWidth};
 }
 const track=way('w1474042886'),pedWalk=makePath({points:neylandApproach});
+const toClass=makePath({points:trailPoints.slice(0,142).reverse()});
 export const rideBoostPads=[
   ...[57,126,192,257].map((station,i)=>strip('andy-'+(i+1),'Andy Holt cycle track',track,station,0,1.26)),
   strip('hodges','Pedestrian Walkway',pedWalk,24,0,1.32),
@@ -78,6 +80,20 @@ export const rideBoostPads=[
   strip('ag-greenway','Neyland Greenway south',way('w268825562'),142,0,1.21),
   strip('henley','Henley Bridge approach',way('w635389097'),16,0,0.95),
   strip('riverwalk','Riverwalk Greenway',way('w734020445'),82,0,0.95),
+
+  // From the Cherokee Trail start towards UT. Leave the switchbacks and
+  // gate turns clear, including when riding back to Quarry Trail.
+  strip('class-launch','Cherokee Trail',toClass,110,0,1.3),
+  strip('class-pike','Scottish Pike',toClass,1455,0,1.3),
+  strip('class-pike-mid','Scottish Pike',toClass,1576,0,1.3),
+  strip('class-pike-north','Scottish Pike',toClass,1704,0,1.3),
+  strip('class-blount','West Blount Avenue',toClass,1975,0,1.3),
+  strip('class-shore','Henley riverfront walk',toClass,2375,0,.94),
+  // A triple boost along the raised bridge walk. Each offset keeps both
+  // edges inside the narrow pavement between the curb and the parapet.
+  strip('class-bridge-1','Henley Bridge',toClass,2766,.15,.75),
+  strip('class-bridge-2','Henley Bridge',toClass,2900,-.13,.75),
+  strip('class-bridge-3','Henley Bridge',toClass,3034,.16,.75),
 ];
 
 const halfLength=2.05;
@@ -133,7 +149,53 @@ function boostPrint(T){
   return texture;
 }
 
+// A rider can hide the entire width of a bridge strip on a portrait phone.
+// Batch the nine approach signs as one mesh. Expand the corners in camera
+// space so they're readable from either direction and clear the rider.
+function addClassBolts(T,scene,campus){
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=128;
+  const ctx=canvas.getContext('2d');
+  const polygon=points=>{
+    ctx.beginPath();
+    for(const [x,y] of points)ctx.lineTo(x,y);
+    ctx.closePath();
+  };
+  ctx.lineJoin='round';
+  polygon([[64,9],[119,64],[64,119],[9,64]]);
+  ctx.fillStyle=ctx.strokeStyle='#173832';
+  ctx.fill();ctx.lineWidth=16;ctx.stroke();
+  ctx.strokeStyle='#ff9d2d';ctx.lineWidth=7;ctx.stroke();
+  polygon([[67,27],[41,71],[60,71],[51,102],[89,55],[68,55],[80,27]]);
+  ctx.fillStyle='#fff1d2';ctx.fill();
+  const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;
+  const positions=[],uv=[],indices=[];
+  for(const pad of rideBoostPads){
+    if(!pad.id.startsWith('class-'))continue;
+    const i=positions.length/3,y=campus.surfaceHeight(pad.x,pad.z)+3.25;
+    for(let j=0;j<4;j++)positions.push(pad.x,y,pad.z);
+    uv.push(0,0,1,0,1,1,0,1);
+    indices.push(i,i+1,i+2,i,i+2,i+3);
+  }
+  const geometry=new T.BufferGeometry();
+  geometry.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geometry.setIndex(indices);
+  const material=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,toneMapped:false});
+  material.onBeforeCompile=shader=>{
+    const fade='varying float vBoltFade;\n';
+    shader.vertexShader=fade+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+      float gap=length(mvPosition.xyz);
+      vBoltFade=smoothstep(7.,13.,gap)*(1.-smoothstep(40.,55.,gap));
+      mvPosition.xy+=(uv-.5)*clamp(gap*.06,.82,2.)*min(1.,vBoltFade*2.);
+      gl_Position=projectionMatrix*mvPosition;`);
+    shader.fragmentShader=fade+shader.fragmentShader.replace('#include <map_fragment>',
+      '#include <map_fragment>\ndiffuseColor.a*=vBoltFade;');
+  };
+  const mesh=new T.Mesh(geometry,material);mesh.name='Quarry boost signs';scene.add(mesh);
+}
+
 export function addRideBoosts(T,scene,campus){
+  addClassBolts(T,scene,campus);
   const positions=[],uv=[],indices=[];
   for(const pad of rideBoostPads){
     const first=positions.length/3,y=campus.surfaceHeight(pad.x,pad.z);

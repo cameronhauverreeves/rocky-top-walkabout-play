@@ -1,0 +1,73 @@
+/* Keep the target and the two readings fixed as cues change. */
+#challenge-hud.arcade-live {width:260px}
+.arcade-live #challenge-clock {margin-left:auto;white-space:nowrap;border:0;padding:0;font-size:12px;color:#ffce85}
+.arcade-live #challenge-clock.is-urgent {color:#ff9e88}
+#arcade-meter {height:5px;background:#ffffff24;position:relative;overflow:hidden;border-radius:2px}
+#arcade-fill {display:block;height:100%;background:#ffa135;transform-origin:left;transition:transform .12s linear}
+#arcade-meter.progress::after {
+  content:"";position:absolute;inset:0;background-image:linear-gradient(to left,#203a37 2px,transparent 2px);
+  background-size:inherit;
+}
+#arcade-meter.cool #arcade-fill {background:#a5db9c}
+#arcade-meter.danger #arcade-fill {background:#ff8b74}
+#arcade-meter.ice #arcade-fill {background:#91ebff}
+#arcade-feedback {color:#bdeca9;font:750 13px/1.25 system-ui,sans-serif}
+#arcade-feedback.penalty {color:#ffac93}
+@media (prefers-reduced-motion:no-preference) {
+  #arcade-feedback:not([hidden]) {animation:bank-cue .18s ease-out}
+  @keyframes bank-cue {from {transform:translateX(-4px);color:white}}
+}
+@media (prefers-reduced-motion:reduce) {#arcade-fill {transition:none}}
+#challenge-list .quarry-approach {
+  display:block;text-align:center;align-content:center;min-height:44px;
+  padding:8px 12px;color:#ffca82;font-size:14px;line-height:1.25;
+  border:1px dashed #ffc07080;border-radius:7px;text-underline-offset:3px;
+}
+#challenge-list .quarry-approach:hover {background:#fff1d219}
+#challenge-dialog.arcade-result[open] {display:block;width:min(474px,calc(100vw - 22px));height:fit-content}
+#challenge-dialog.arcade-result[open] > :not(.dialog-head,#challenge-result) {display:none}
+#challenge-dialog.arcade-result[open] .dialog-head {margin-bottom:12px}
+#challenge-dialog.arcade-result h2 {font-size:clamp(22px,5vw,32px);line-height:1.08}
+#challenge-dialog.arcade-result #challenge-result {
+  --pine:#193832;--paper:#ffefd0;--orange:#ffa135;
+  margin:0;padding:0;background:var(--paper);color:var(--pine);overflow:hidden;
+  border:0;border-radius:9px;position:relative;
+}
+.arcade-hero {
+  display:flex;align-items:center;gap:clamp(12px,4vw,23px);
+  padding:18px 5% 13px;border-bottom:2px dashed #884c284f;
+}
+.arcade-hero::before {
+  content:"";height:8px;position:absolute;inset:0 0 auto;
+  background:repeating-conic-gradient(#ff992e 0 25%,transparent 0 50%) 0 0/16px 16px;
+}
+.arcade-mark {width:36%;aspect-ratio:1;object-fit:contain}
+.arcade-score {display:grid;gap:3px}
+.arcade-rank {font:900 clamp(19px,5vw,25px)/1.05 Georgia,serif}
+.arcade-time {font:800 clamp(26px,7.8vw,40px)/1.2 var(--mono);letter-spacing:-.06em}
+.arcade-caption {text-transform:uppercase;letter-spacing:.09em;font:800 11px/1.2 var(--mono);color:#914513}
+.arcade-stats {display:flex;text-align:center;padding:13px 0;font:750 13px/1.3 var(--mono);align-items:center}
+.arcade-stats span {flex:1;padding:0 6px}
+.arcade-stats span + span {border-left:1px solid #884c2859}
+.arcade-tip,.arcade-wings {margin:0;padding:0 14px 15px;font-size:14px;line-height:1.35;text-align:center;font-weight:600}
+.arcade-actions {display:grid;grid-template-columns:1.4fr 1fr;gap:7px;padding:12px;background:#162f2c}
+.arcade-actions button {
+  cursor:pointer;background:var(--pine);color:var(--paper);font-size:14px;font-weight:750;
+  border:1px solid #ffefd04d;min-height:44px;border-radius:6px;
+}
+.arcade-actions button:first-child {grid-column:1/-1;background:var(--orange);color:#172d27;font-size:16px}
+.arcade-actions button:hover {filter:brightness(1.12)}
+@media (max-height:520px) and (orientation:landscape) {
+  #challenge-dialog.arcade-result[open] {width:min(590px,96vw);padding:10px 13px}
+  #challenge-dialog.arcade-result[open] .dialog-head {margin-bottom:6px}
+  #challenge-dialog.arcade-result .eyebrow {display:none}
+  #challenge-dialog.arcade-result h2 {font-size:22px}
+  .arcade-hero {padding:12px 5% 4px;justify-content:center}
+  .arcade-mark {width:82px}
+  .arcade-score {grid-template-columns:1fr auto;gap:4px 16px;align-items:center}
+  .arcade-time {grid-column:2;grid-row:1/3;font-size:25px}
+  .arcade-rank {font-size:18px}
+  .arcade-stats,.arcade-tip,.arcade-wings {padding:5px 10px;font-size:12px}
+  .arcade-actions {grid-template-columns:1.4fr 1.2fr 1fr;padding:7px}
+  .arcade-actions button:first-child {grid-column:auto;font-size:14px}
+}

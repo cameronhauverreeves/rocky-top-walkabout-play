@@ -77,7 +77,7 @@ function readSave(storage) {
   try { data = JSON.parse(storage?.getItem(saveKey) ?? 'null'); } catch { /* Unavailable or damaged save. */ }
   const records = {}, checkpoints = {}, clocks = {};
   const legacyBall = data?.deliveryLayout !== 1;
-  for (const { id, timed, steps } of challenges) {
+  for (const { id, timed, steps, sidequest } of challenges) {
     const saved = data?.checkpoints?.[id];
     if (!(id === 'game-ball' && legacyBall) && !timed && Number.isInteger(saved) && saved > 0 && saved < steps.length) checkpoints[id] = saved;
     const clock = data?.clocks?.[id];
@@ -87,6 +87,8 @@ function readSave(storage) {
     if (!Number.isSafeInteger(item?.finishes) || item.finishes <= 0) continue;
     const bestSeconds = Number.isFinite(item.bestSeconds) && item.bestSeconds > 0 ? item.bestSeconds : null;
     records[id] = { finishes:item.finishes, bestSeconds, medal:medalFor(id,bestSeconds) };
+    if (sidequest && bestSeconds && Array.isArray(item.splits) && item.splits.length===steps.length-2 &&
+        item.splits.every(t=>Number.isFinite(t) && t>=0)) records[id].splits=item.splits;
   }
   const id = data?.active?.id, challenge = byId.get(id);
   // The old football journey started at Hodges and had four different stops.
@@ -212,17 +214,26 @@ export function createChallenges(storage) {
         state.checkpoints[id] = state.active.step;
         save();
       }
-      return { type: 'step', id, step, label, elapsed };
+      const event={ type:'step', id, step, label, elapsed };
+      if(challenge.sidequest && step>0){
+        // Compare the same checkpoint on the player's best complete run.
+        // A failed attempt never overwrites these splits.
+        (state.active.splits??=[]).push(elapsed);
+        const best=record(id).splits?.[step-1];
+        if(best!=null)event.split=elapsed-best;
+      }
+      return event;
     }
     const old = record(id), ranked = elapsed>0 && !state.active.assisted;
     const personalBest = ranked && (!old.bestSeconds || elapsed < old.bestSeconds);
     const bestSeconds = personalBest ? elapsed : old.bestSeconds;
     const medal=medalFor(id,ranked ? elapsed : null);
     state.records[id] = { finishes: old.finishes + 1, bestSeconds, medal:medalFor(id,bestSeconds) };
+    if (challenge.sidequest) state.records[id].splits=personalBest?state.active.splits:old.splits;
     const earnedFlight = old.finishes === 0 && completedCount() === flightChallengeGoal;
     quit();
     const cooled = challenge.cools ? elapsed > challenge.cools : undefined;
-    return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds, medal, sidequest:!!challenge.sidequest, earnedFlight, cooled };
+    return { type: 'complete', id, step, label, elapsed, personalBest, bestSeconds, previousBest:old.bestSeconds, medal, sidequest:!!challenge.sidequest, earnedFlight, cooled };
   }
   // `dt` is wall-clock time, so a race clock counts slow frames too. `frameDt`
   // is the game's own step: a chased rider moves on it, in step with Davy's
@@ -297,6 +308,10 @@ export function createChallenges(storage) {
     return canInspect(id, pose) ? advance() : null;
   }
   return { start, quit, checkpoint, interrupt, update, inspect, canInspect, interact, canInteract, record, save,
+    get arcade() { return !!definition()?.sidequest; },
+    // A ready player is physically on START. Show where to go next even
+    // before moving a wheel, while the scoring gate remains at the start.
+    get objective() { return state.active?.readyOrigin ? definition().steps[1] : target(); },
     get prioritizeRide() {
       const current = definition();
       return !!(rider || (current?.timed && !current.foot));

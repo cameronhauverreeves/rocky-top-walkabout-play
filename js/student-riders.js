@@ -421,18 +421,18 @@ export function createStudentRiders(T,scene,campus,{isClaimed,canTake,tryClaim})
     for(const mesh of [meshes.bike,meshes.scooter,shade])mesh.instanceMatrix.needsUpdate=true;
     return events;
   }
-  function nearby(player,kind,exclude) {
+  function nearby(player,kind,exclude,swap=false) {
     let closest=null,limit=pickupRadius;
     for(const actor of actors) {
       if(!actor.occupied || actor.crash || (kind && actor.kind!==kind) || exclude?.includes(actor.id))continue;
       const r=actor.ride,d=Math.hypot(r.x-player.x,r.z-player.z);
-      if(d<=limit && canTake(r,player)){limit=d;closest=r;}
+      if(d<=limit && canTake(r,player,swap)){limit=d;closest=r;}
     }
     return closest;
   }
-  function take(id,player) {
+  function take(id,player,swap=false) {
     const actor=actors.find(r=>r.id===id);
-    if(!actor?.occupied || actor.crash || !tryClaim(actor.ride,player))return null;
+    if(!actor?.occupied || actor.crash || !tryClaim(actor.ride,player,swap))return null;
     const ride={...actor.ride},side=actors.indexOf(actor)%2===0?1:-1;
     const reduced=reduce||globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const reaction=planTakeover(ride,player,side,scene,campus,reduced);

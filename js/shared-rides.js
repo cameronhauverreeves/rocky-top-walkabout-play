@@ -83,7 +83,15 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     }
     return nearest;
   }
-  function hold(ride) {
+  function hold(ride,exchangePose) {
+    // An Arcade swap is atomic. A missed pickup or a full rack must leave
+    // the player in control of the old vehicle and the student on theirs.
+    if(heldId){
+      if(!exchangePose || ride.kind!=='scooter' || ride.id===heldId)return null;
+      const spot=parkingSpot(exchangePose);
+      if(!spot)return null;
+      moved.set(heldId,spot);
+    }
     const id=ride.id;
     heldId=id;
     moved.set(id,{district,x:ride.x,z:ride.z,y:ride.y,yaw:ride.yaw});
@@ -95,24 +103,24 @@ export function createSharedRides(T,scene,campus,{district='campus',storage}={})
     if(heldId || !site || site.kind!==pose.mode || !Number.isFinite(pose.floorY))return;
     hold({...site,x:pose.x,z:pose.z,y:pose.floorY,yaw:pose.heading});
   }
-  function mount(id,player) {
+  function mount(id,player,swap=false) {
     const ride=available.find(item=>item.id===id);
-    if(heldId || !ride)return null;
+    if(!ride || (heldId && !swap))return null;
     const distance=Math.hypot(player.x-ride.x,player.z-ride.z);
-    return distance<=pickupRadius && reachable(player,ride,distance) ? hold(ride) : null;
+    return distance<=pickupRadius && reachable(player,ride,distance) ? hold(ride,swap?player:null) : null;
   }
   function isClaimed(id) {
     return studentIds.has(id) && moved.has(id);
   }
-  function canClaimOccupied(ride,player) {
-    if(heldId || !studentIds.has(ride?.id) || isClaimed(ride.id)) return false;
+  function canClaimOccupied(ride,player,swap=false) {
+    if((heldId && !(swap && ride?.kind==='scooter')) || !studentIds.has(ride?.id) || isClaimed(ride.id)) return false;
     const site=siteById.get(ride.id);
     if(site.district!==district || site.kind!==ride.kind || !Number.isFinite(ride.yaw)) return false;
     const distance=Math.hypot(player.x-ride.x,player.z-ride.z);
     return distance<=movingPickupRadius && reachable(player,ride,distance);
   }
-  function claimOccupied(ride,player) {
-    return canClaimOccupied(ride,player) ? hold(ride) : null;
+  function claimOccupied(ride,player,swap=false) {
+    return canClaimOccupied(ride,player,swap) ? hold(ride,swap?player:null) : null;
   }
   function parkingSpot(player) {
     const yaw=player.yaw,cos=Math.cos(yaw),sin=Math.sin(yaw);

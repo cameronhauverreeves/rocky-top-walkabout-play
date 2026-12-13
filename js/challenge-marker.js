@@ -29,6 +29,58 @@ function casePin(T, ready) {
   return map;
 }
 
+// Repaint one small canvas only when the goal changes. The checker
+// motif matches the gate posts, and the notch points at the actual pickup.
+function arcadeSign(T,parent) {
+  if(typeof document==='undefined')return;
+  const canvas=document.createElement('canvas');
+  canvas.width=384;canvas.height=144;
+  const ctx=canvas.getContext('2d');
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;
+  const sign=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false,toneMapped:false}));
+  sign.center.set(.5,0);
+  sign.renderOrder=5;
+  parent.add(sign);
+  let label;
+  return (goal,gap,bonusGate)=>{
+    sign.visible=!!goal && gap<65;
+    if(!sign.visible)return;
+    if(label!==goal) {
+      label=goal;
+      const ink='#173832',paper='#fff1d2';
+      const accent=label==='FREEZE'?'#87e7f9':'#ff9d2d';
+      ctx.clearRect(0,0,384,144);
+      ctx.beginPath();
+      for(const [x,y] of [[18,8],[366,8],[378,20],[378,93],[366,105],[226,105],[192,135],[158,105],[18,105],[6,93],[6,20]])
+        ctx.lineTo(x,y);
+      ctx.closePath();
+      ctx.lineJoin='round';
+      ctx.lineWidth=10;
+      ctx.strokeStyle=ink;
+      ctx.stroke();
+      ctx.fillStyle=ink;
+      ctx.fill();
+      ctx.strokeStyle=accent;
+      ctx.lineWidth=6;
+      ctx.stroke();
+      for(const x of [25,327])for(let j=0;j<4;j++)for(let k=0;k<2;k++){
+        ctx.fillStyle=(j+k)%2?paper:accent;
+        ctx.fillRect(x+16*k,25+j*16,16,16);
+      }
+      ctx.fillStyle=paper;
+      ctx.font='900 59px system-ui, sans-serif';
+      ctx.textAlign='center';
+      ctx.fillText(label,192,78,246);
+      map.needsUpdate=true;
+    }
+    const size=Math.min(8.8,Math.max(1.65,(gap+4)*.19));
+    sign.scale.set(size,size*.375,1);
+    sign.material.opacity=Math.min(1,(65-gap)/15);
+    sign.position.y=bonusGate?3.42+.06*gap:2.16+.025*gap;
+  };
+}
+
 // The marker, its item, and the person at the stop use the same physical
 // location as the interaction prompt. Only the active stop is drawn.
 export function createChallengeMarker(T, scene) {
@@ -65,6 +117,7 @@ export function createChallengeMarker(T, scene) {
   }
   const race = new T.Group(), marker = new T.Group();
   root.add(race,marker);
+  const showSign=arcadeSign(T,root);
   flag(race, -1.76, 1.75);
   flag(race, 1.76, 1.75);
   const halo = part(marker, new T.RingGeometry(.69, .76, 32), paint(orange), 0, .108, 0);
@@ -253,6 +306,7 @@ export function createChallengeMarker(T, scene) {
     const kind=target.marker;
     root.rotation.y=kind==='race'||kind==='chase' ? target.heading || 0 : 0;
     race.visible=kind==='race';marker.visible=!race.visible;
+    race.scale.x=target.timeGate?target.halfWidth/1.76:1;
     camera.visible=kind==='postcard';
     pointer.visible=kind==='pickup'||kind==='handoff';
     pin.visible=kind==='chase';
@@ -293,6 +347,7 @@ export function createChallengeMarker(T, scene) {
     if(target?.marker==='chase')root.rotation.y=target.heading||0;
     root.visible=Boolean(target)&&Number.isFinite(surfaceY);
     if(!root.visible)return;
+    showSign?.(target.sign,player?Math.hypot(player.x-target.x,player.z-target.z):0,target.timeGate);
     if(camera.visible){
       camera.position.y=1.58+(reducedMotion?0:.09*Math.sin(time*2.1));
       camera.rotation.y=reducedMotion?.6:time*.8;
