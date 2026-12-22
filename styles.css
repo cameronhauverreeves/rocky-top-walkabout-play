@@ -667,7 +667,7 @@ dialog::backdrop { background: #152724bf; backdrop-filter: blur(4px); }
 .story-spoken { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 .story-next { position:absolute; right:18px; bottom:10px; color:#c8641e; font-size:15px; animation:story-bob .7s ease-in-out infinite alternate; }
 .story-next[hidden] { display:none; }
-.story-hint { position:absolute; left:26px; bottom:-26px; color:#fbefd6; font:600 11px var(--mono); text-shadow:0 1px 3px #000a; }
+.story-hint { position:absolute; left:26px; bottom:-36px; color:#fbefd6; font:600 11px var(--mono); text-shadow:0 1px 3px #000a; }
 .story-hint kbd { padding:0 4px; border:1px solid #fbefd699; border-radius:3px; }
 /* One plain-words tip at a time, at the top of the view, ticked off when done. */
 .guide-tip {

@@ -68,7 +68,9 @@ export function installCardStyles() {
       color:#ffeac4; background:#193832; font:650 13px/1.3 var(--mono);}
     .challenge-filters button[aria-pressed=true] {background:var(--accent);color:#19302b;}
     #challenge-dialog:has(#restart-challenge:not([hidden])) .challenge-footer {position:sticky;bottom:0;padding:8px;
-      border-radius:7px;background:#193832;box-shadow:0 1px 0 1px #f3d9ae70;flex-wrap:wrap;}
+      border-radius:7px;background:#193832;flex-wrap:wrap;
+      /* The second shadow hides the cards in the dialog's padding below. */
+      box-shadow:0 1px 0 1px #f3d9ae70,0 32px 0 1px #233d3a;}
     @media (max-width:540px) {
       #challenge-dialog:has(#restart-challenge:not([hidden])) #challenge-total {display:none}
       #challenge-dialog .challenge-footer button {flex:1 0 auto;margin:0}

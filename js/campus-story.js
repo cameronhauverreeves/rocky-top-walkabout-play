@@ -91,6 +91,9 @@ const setup = {
   ],
 };
 
+// Called out over his shoulder as Davy snatches the case at full speed.
+export const caughtLine = 'Prankster: “Okay, OKAY! Nobody said the guy in the hat could ride like that!”';
+
 const finale = [
   [null, 'Word gets around fast on Rocky Top. The game ball, the notebook, the birdies, the coffee, the great Strip chase…'],
   [null, 'Campus is yours, Davy. And if you ever want a real test of speed, open CHALLENGES and race SMOKEY’S SPRINT.'],

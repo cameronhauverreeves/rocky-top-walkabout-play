@@ -30,7 +30,7 @@ import {createRideStyle} from './ride-style.js';
 import {createStudentCard} from './student-card.js';
 import {decorateCommons} from './commons-crossing.js';
 import {createHideaways} from './hideaways.js';
-import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,nextStoryChallenge} from './campus-story.js';
+import {storyOpening,storyOrder,storyStart,storyHostSpot,storyAfter,nextStoryChallenge,caughtLine} from './campus-story.js';
 import {turnInstruction} from './route-turns.js';
 import {quarryRaceApproach} from './challenge-navigation.js';
 import {routeProgress,createGuideArrows,createGoalBeacon,createWrongWayWatch,wrongWayLines} from './guide-arrows.js';
@@ -1215,8 +1215,9 @@ function jumpTo(id) {
   canvas.focus({ preventScroll: true });
 }
 
-function announce(message) {
+function announce(message, spoken = false) {
   const toast = get('toast');
+  toast.classList.toggle('spoken', spoken);
   toast.textContent = message;
   toast.hidden = false;
   clearTimeout(toastTimer);
@@ -1628,6 +1629,7 @@ function handleChallengeEvent(event, completedTarget) {
     if (event.type==='reset')raceStart=null;
     if (event.type==='step' && completedTarget?.chase) {
       styleRun.award('snatch','Midterms recovered',250);
+      announce(caughtLine, true);
     } else if (challengeGame.arcade && event.type!=='reset') {
       if(event.type==='step' && event.step===0 && !completedTarget.heist){
         // On a retry, face up the course even when the initial approach

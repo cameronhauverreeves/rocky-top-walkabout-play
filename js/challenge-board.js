@@ -289,24 +289,21 @@ export function createChallengeBoard(game, options, storage) {
     const sprint = challenge.id === 'smokeys-sprint';
     const startLine = sprint && game.active.step === 0;
     const origin = [pose.x,pose.z];
-    // On foot, end at an available rental by the shop. Keep the actual
-    // prankster in his lane, ready to take off as soon as Davy rides up.
+    // On foot, end at an available rental by the shop, or at a much closer
+    // one if Davy is still across campus. Keep the actual prankster in his
+    // lane, ready to take off as soon as Davy rides up.
     const oldPickup=chasePickup;
     let byShop=false;
     chasePickup=null;
     if (target.chase && !target.chasing && mode==='walk') {
       const [shopX,shopZ]=target.route[0];
       const parked=rides?.()??[];
-      chasePickup=parked.find(r=>Math.hypot(r.x-shopX,r.z-shopZ)<14) ?? null;
-      byShop=!!chasePickup;
-      // Both rentals can have been taken on a previous playthrough.
-      // In that case, pick up a ride locally before heading to the Strip.
-      if (!byShop) {
-        const gap=r=>Math.hypot(r.x-pose.x,r.z-pose.z);
-        for (const ride of parked) {
-          if (!chasePickup || gap(ride)<gap(chasePickup)) chasePickup=ride;
-        }
-      }
+      const gap=r=>Math.hypot(r.x-pose.x,r.z-pose.z);
+      const shopRide=parked.find(r=>Math.hypot(r.x-shopX,r.z-shopZ)<14);
+      const nearest=parked.reduce((best,r)=>!best || gap(r)<gap(best) ? r : best,null);
+      // Both rentals can also have been taken on a previous playthrough.
+      byShop=!!shopRide && gap(shopRide)<=2*gap(nearest);
+      chasePickup=byShop ? shopRide : nearest;
     }
     let scooter,readyToRide;
     if (target.heist) {
